@@ -1,5 +1,6 @@
 name: sloppy-edit-gate-158
-status: approved
+status: done
+completed: 2026-12-12
 version: 1
 task_id: "20261212-094800-158a"
 # gh-loop worker Stage 2에 따라 이슈 #158 본문(근거·증상·범위 1~5, AC 4개, 비범위)을 명세로 삼습니다.
