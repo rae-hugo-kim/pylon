@@ -21,7 +21,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, existsSync, symlinkSync } from 'node:fs';
+import { mkdirSync, readdirSync, existsSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { skipUnless } from './helpers/capabilities.mjs';
 import { POSIX_ONLY, LIST_QUESTION, withRepo, runGate, ompStubEnv, calls, listJson, entry, listPrints, listAnswers } from './helpers/omp-settings-stub.mjs';
@@ -118,6 +118,18 @@ test('only a JSON `value: true` reminds — plain, ANSI-wrapped, string, or malf
       assert.equal(r.stdout + r.stderr, '', `${name}: must stay silent`);
     });
   }
+});
+
+// The list names every setting (146 KB on omp 19.5.1). Node caps a child's stdout at 1 MB unless told
+// otherwise, and an answer cut off there would silence every config probe at once.
+test('a settings list larger than 1 MB is still read', { skip: POSIX_ONLY }, () => {
+  withRepo({}, (fx) => {
+    const list = join(fx.root, 'big-list.json');
+    writeFileSync(list, listJson({ 'padding.setting': entry('x'.repeat(1_500_000)), [KEY]: entry(true) }));
+    const r = runGate(fx.repo, ompStubEnv(fx, `case "$*" in "${LIST_QUESTION}") cat "${list}";; *) echo "omp/19.5.1";; esac`));
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(r.stdout.startsWith(NOTICE), `a 1.5 MB answer must still be parsed, got: ${r.stdout.slice(0, 200)}`);
+  });
 });
 
 // PATH holds ONLY a node symlink: `omp` is absent no matter where the host installed it (it may sit

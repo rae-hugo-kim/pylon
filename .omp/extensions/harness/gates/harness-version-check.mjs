@@ -67,7 +67,7 @@ const OMP_CONFIG_TIMEOUT_MS = 2000;
 // The answer lists every setting (146 KB on 19.5.1); Node's default 1 MB cap would turn a larger list
 // into a silent probe.
 const OMP_CONFIG_MAX_BUFFER = 16 * 1024 * 1024;
-let ompSettingsMemo;   // parsed `omp config list --json` of the session root; null when it could not be read
+let ompSettingsMemo;   // { root, settings }: the last `omp config list --json` read; settings null when unreadable
 let linkedMemo;   // detectLinkedWorktree(cwd) result, computed at most once and only when something needs it
 function getLinked() {
   if (linkedMemo === undefined) linkedMemo = detectLinkedWorktree(cwd);
@@ -482,7 +482,7 @@ function emitIfReviewerNestingBlocked(root) {
   if (typeof max !== 'number' || !(max >= 0 && max <= 1)) return;
 
   // The fix names the KEY, not a block to add, for the reason given in the selective-commit probe.
-  console.log(`HARNESS REVIEWER NESTING OFF: \`omp config get task.maxRecursionDepth\` reads \`${max}\` in this checkout (omp 19.4.0+ defaults to 1), so a subagent gets no \`task\` tool: the reviewer cannot spawn Pass 2/3 (adversary panel + code-reviewer) and returns "no task tool: review NOT performed", and review-gate blocks high/critical commits for lack of a review sidecar. Fix: in \`.omp/config.yml\` of this checkout set \`maxRecursionDepth: 2\` under the top-level \`task:\` key (create the key only if it is absent — a second \`task:\` mapping would replace the first), then start a new session so the setting is loaded.`);
+  console.log(`HARNESS REVIEWER NESTING OFF: \`omp config get task.maxRecursionDepth\` reads \`${max}\` in this checkout (omp 19.4.0+ defaults to 1, and a value that is not a number reads as the default), so a subagent gets no \`task\` tool (at 0 this session cannot spawn one at all): the reviewer cannot spawn Pass 2/3 (adversary panel + code-reviewer) and returns "no task tool: review NOT performed", and review-gate blocks high/critical commits for lack of a review sidecar. Fix: in \`.omp/config.yml\` of this checkout set \`maxRecursionDepth: 2\` under the top-level \`task:\` key (an unquoted number; create the key only if it is absent — a second \`task:\` mapping would replace the first), then start a new session so the setting is loaded.`);
 }
 
 // Effective value of one omp setting as a session started in `root` reads it; undefined when unknown.
@@ -495,15 +495,15 @@ function emitIfReviewerNestingBlocked(root) {
 // a text compare would read as silence (#139 review r1). Undefined when omp is not on PATH, exits non-zero,
 // is cut off by the timeout, prints something that is not JSON, or does not list the key. Never throws.
 function ompSetting(root, key) {
-  if (ompSettingsMemo === undefined) {
-    ompSettingsMemo = null;
+  if (ompSettingsMemo?.root !== root) {
+    ompSettingsMemo = { root, settings: null };
     try {
       const answer = execFileSync('omp', ['config', 'list', '--json'],
         { cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'], timeout: OMP_CONFIG_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: OMP_CONFIG_MAX_BUFFER });
-      ompSettingsMemo = JSON.parse(answer) ?? null;
+      ompSettingsMemo.settings = JSON.parse(answer) ?? null;
     } catch { /* unreadable: every probe stays silent */ }
   }
-  return ompSettingsMemo?.[key]?.value;
+  return ompSettingsMemo.settings?.[key]?.value;
 }
 
 // omp update probe (#31). A harness defect that only a NEW omp exposes cannot be caught by reading
