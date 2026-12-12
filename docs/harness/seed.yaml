@@ -1,5 +1,6 @@
 name: reviewer-nesting-depth-159
-status: approved
+status: done
+completed: 2026-12-12
 version: 1
 task_id: "20261212-093611-2843"
 # gh-loop worker Stage 2에 따라 이슈 #159 본문(근거, 범위 1~4, AC 4개, 비범위)을 명세로 삼습니다.
