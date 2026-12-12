@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import {
-  readTarget, localFileTarget, editTargets, mutationCallTargets, mutationRefusal, mutationRoute,
+  readTarget, localFileTarget, editTargets, editInputPaths, editResultFiles, mutationCallTargets, mutationRefusal, mutationRoute,
   READ_SELECTOR, resolvedAstEditFiles, searchTrackTargets,
 } from '../gates/read-path.mjs';
 import { mkdtempReal } from './helpers/real-tmpdir.mjs';
@@ -817,4 +817,166 @@ test('#152-8: a literal file read and then deleted is not taken for a member rea
   assert.equal(readTarget({ path: 'a.zip:b.zip' }, listing, both), '', 'both on disk: the report is ambiguous, nothing is recorded');
   rmSync(join(both, 'a.zip:b.zip'));
   assert.equal(readTarget({ path: 'a.zip:b.zip' }, listing, both), join(both, 'a.zip'));
+});
+
+// #158. omp 19.5.0 made `sloppy` the default edit mode: the `edit` call carries only `input`
+// (no `path`/`paths` — measured 2026-12-12 on 19.5.1 with a capturing extension), and the files
+// are named by `@@:open <path>` headers. Unread, `editTargets` returned [] and an unread file
+// was edited without context-gate, write-tracker or backpressure-invalidator (#158 AC2/AC3).
+// Every row below is either measured with the tool (`omp -p`, fresh session) or on omp's native
+// inspector (`editInspect("sloppy", …)`, see edit-input-oracle.test.mjs); a "refused" row is one
+// the tool rejects, where the gate may read a header it would not write (over-tracking only).
+test('#158 AC2: every `@@:open <path>` header of a sloppy payload is an edit target', () => {
+  const a = resolve(CWD, 'src/a.ts');
+  const b = resolve(CWD, 'src/b.ts');
+  const body = (p) => `@@:open ${p}\n@@:find\nfoo\n@@:rep\nbar\n`;
+  assert.deepStrictEqual(E({ input: body('src/a.ts') }), [a], 'single file');
+  assert.deepStrictEqual(mutationCallTargets('edit', { input: body('src/a.ts') + body('src/b.ts') }, CWD), [a, b], 'two files in one call');
+  assert.deepStrictEqual(E({ input: body('src/a.ts') + body('src/a.ts') }), [a], 'a repeated header is one target');
+  assert.deepStrictEqual(E({ input: '\n \n' + body('src/a.ts') }), [a], 'blank lines before the first header are skipped');
+  // a blank line is a line of Rust whitespace — the tool skips each of these (measured on the inspector), a BOM line it does not
+  for (const blank of ['\u00A0', '\u0085', '\u3000', '\x0B', '\x0C', '\u2028', '\r\r', ' \u00A0\t']) {
+    assert.deepStrictEqual(E({ input: `${blank}\n` + body('src/a.ts') }), [a], `leading blank line ${JSON.stringify(blank)} (r2: dispatched as hashline and read nothing)`);
+  }
+  assert.deepStrictEqual(E({ input: '\uFEFF\n' + body('src/a.ts') }), [], 'a BOM line is not blank: the tool refuses the payload');
+  assert.deepStrictEqual(E({ input: '\u00A0' + body('src/a.ts') }), [], 'whitespace on the header line itself is no blank line: refused');
+  // r3: the blank-line prefix must stay linear — with `\n` inside its class, N blank lines before a
+  // payload that then fails the form marker (a hashline payload, which the hashline tool stages)
+  // backtracked ~2^N ways (26 lines 0.5 s, 30 lines 50 s on V8). 2,000 lines of every blank shape:
+  const blanks = ['\u00A0', '\u0085', '\u3000', '\x0B', '\x0C', '\u2028', '\r', ' \u00A0\t', ''].map((x) => `${x}\n`).join('').repeat(222);
+  for (const [tail, want, label] of [
+    ['[src/a.ts#1A2B]\nPUT 1.=1:\n+x\n', [a], 'hashline after the blanks'],
+    [body('src/a.ts'), [a], '@@:open after the blanks'],
+    ['*** Begin Patch\n*** Update File: src/a.ts\n@@\n-foo\n+bar\n*** End Patch\n', [a], 'patch after the blanks'],
+    ['note\n', [], 'no form after the blanks'],
+  ]) {
+    const started = performance.now();
+    assert.deepStrictEqual(E({ input: blanks + tail }), want, label);
+    assert.ok(performance.now() - started < 250, `${label}: ${(performance.now() - started).toFixed(0)} ms for 2,000 blank lines — the prefix regex backtracks`);
+  }
+  assert.deepStrictEqual(E({ input: '@@:begin\n' + body('src/a.ts') }), [a], '`@@:begin` opens the same form');
+  // `@@:before` / `@@:after` / `@@:repn` bodies name no file of their own
+  assert.deepStrictEqual(E({ input: '@@:open src/a.ts\n@@:find\nfoo\n@@:after\nnew\n@@:find\nx\n@@:repn\ny\n' }), [a]);
+  // header whitespace, as the tool takes it: the path is trimmed with Rust's whitespace set — U+0085
+  // is stripped (JavaScript's trim keeps it) and U+FEFF is kept (JavaScript's trim strips it)
+  assert.deepStrictEqual(E({ input: body('src/a.ts   ') }), [a], 'trailing spaces');
+  assert.deepStrictEqual(E({ input: body('  src/a.ts') }), [a], 'leading spaces');
+  assert.deepStrictEqual(E({ input: body('\u0085src/a.ts') }), [a], 'leading U+0085 (measured: the tool edits src/a.ts)');
+  assert.deepStrictEqual(E({ input: body('src/a.ts\u0085') }), [a], 'trailing U+0085');
+  assert.deepStrictEqual(E({ input: body('\u0085"src/a.ts"') }), [a], 'U+0085 before a quoted path');
+  assert.deepStrictEqual(E({ input: body('\uFEFFsrc/a.ts') }), [resolve(CWD, '\uFEFFsrc/a.ts')], 'a BOM is part of the name (measured)');
+  assert.deepStrictEqual(E({ input: '@@:open\tsrc/a.ts\n@@:find\nfoo\n@@:rep\nbar\n' }), [], 'a tab is "Missing file target"');
+  assert.deepStrictEqual(E({ input: '  @@:open src/a.ts\n@@:find\nfoo\n@@:rep\nbar\n' }), [], 'an indented header is refused');
+  assert.deepStrictEqual(E({ input: '@@:OPEN src/a.ts\n@@:find\nfoo\n@@:rep\nbar\n' }), [], 'an upper-case header is refused');
+  assert.deepStrictEqual(E({ input: '@@:open src/a.ts\r\n@@:find\r\nfoo\r\n@@:rep\r\nbar\r\n' }), [a], 'CRLF payload');
+  // absolute paths, URL-scheme paths and pi-edit's own expansions, through editTarget
+  assert.deepStrictEqual(E({ input: body('/abs/file.md') }), ['/abs/file.md'], 'absolute');
+  assert.deepStrictEqual(E({ input: body('local://plan.md') }), [], 'a registered scheme names no file (measured: "File not found" even beside local:/plan.md)');
+  assert.deepStrictEqual(E({ input: body('xd://ast_edit') }), [], 'xd scheme');
+  assert.deepStrictEqual(E({ input: body('file:///abs/a%20b.md') }), ['/abs/a b.md'], 'file:// is a path, decoded by pi-edit');
+  assert.deepStrictEqual(E({ input: body('[src/a.ts#1A2B]') }), [a], 'a copied hashline wrapper comes off (measured: edits a.txt)');
+  assert.deepStrictEqual(E({ input: body('~/y.md') }), [join(homedir(), 'y.md')], 'tilde');
+  // JSON-quoted literals and the refused `all` flag (Rust whitespace separates the flag: NBSP does, a BOM does not)
+  assert.deepStrictEqual(E({ input: body('"src/a.ts"') }), [a], 'a quoted path is a JSON string literal (measured: edits d.txt)');
+  assert.deepStrictEqual(E({ input: body('"src/a.ts') }), [], 'an unterminated quote is no path');
+  assert.deepStrictEqual(E({ input: body('"src/x all"') }), [resolve(CWD, 'src/x all')], 'quoting makes a literal path that ends in all');
+  assert.deepStrictEqual(E({ input: body('src/x all') }), [], 'a bare `all` flag is refused by the tool: no file');
+  assert.deepStrictEqual(E({ input: body('src/x ALL') }), [], 'the flag is case-insensitive');
+  assert.deepStrictEqual(E({ input: body('src/x\tall') }), [], 'a tab separates the flag');
+  assert.deepStrictEqual(E({ input: body('src/x\u00A0all') }), [], 'NBSP separates the flag (Rust whitespace)');
+  assert.deepStrictEqual(E({ input: body('src/x\uFEFFall') }), [resolve(CWD, 'src/x\uFEFFall')], 'a BOM does not: the tool edits that file');
+  assert.deepStrictEqual(E({ input: body('src/ALL') }), [resolve(CWD, 'src/ALL')], 'only a whitespace-separated last word is the flag');
+  // `@@:end` ends the patch; text after it is refused by the tool. `@@:end ` (trailing space) is a body row.
+  assert.deepStrictEqual(E({ input: body('src/a.ts') + '@@:end\n' + body('src/b.ts') }), [a]);
+  assert.deepStrictEqual(E({ input: body('src/a.ts') + '@@:end \n' + body('src/b.ts') }), [a, b], '`@@:end ` is no terminator (measured: both sections apply)');
+  // body text that looks like a header: an escaped row, a row that does not start the line, patch headers
+  assert.deepStrictEqual(E({ input: '@@:open src/a.ts\n@@:find\nfoo\n@@:rep\n\\@@:open src/b.ts\nbar\n' }), [a], 'escaped header row is body text');
+  assert.deepStrictEqual(E({ input: `@@:open src/a.ts\n@@:find\nfoo\u2028@@:open src/b.ts\n@@:rep\nbar\n` }), [a], 'only a line feed starts a header (#152-5)');
+  assert.deepStrictEqual(E({ input: body('src/a.ts') + '*** Update File: src/b.ts\n@@\n-foo\n+bar\n' }), [a], 'a patch header inside a sloppy section is body text');
+  assert.deepStrictEqual(E({ input: body('src/a.ts') + '*** End Patch\n' + body('src/b.ts') }), [a, b], '`*** End Patch` does not end a sloppy payload (measured: both apply)');
+  // a hashline header row anywhere is read: the hashline tool accepts leading text before its first
+  // header, so in hashline mode this very payload stages src/b.ts (measured on the inspector)
+  assert.deepStrictEqual(E({ input: body('src/a.ts') + '[src/b.ts#1A2B]\n+x\n' }), [b, a], 'a hashline header row inside a sloppy section gates its file (r2)');
+  // a payload that is not sloppy-form gets no sloppy reader: a body row in the sloppy shape names nothing
+  assert.deepStrictEqual(E({ input: 'note\n@@:open src/a.ts\n@@:find\nfoo\n@@:rep\nbar\n' }), [], 'not sloppy-form: the tool refuses it ("Missing file target")');
+  assert.deepStrictEqual(E({ input: '[src/a.ts#1A2B]\n5|x\n' }), [a], 'hashline input is untouched');
+  assert.deepStrictEqual(E({ input: '[src/a.ts#1A2B]\nPUT >5:\n+@@:open src/b.ts\n' }), [a], 'an `@@:open` row in a hashline body is body text');
+  assert.deepStrictEqual(E({ input: '*** Begin Patch\n[src/a.ts#1A2B]\nPUT 1.=1:\n+x\n' }), [a], 'hashline behind leading text (measured: the hashline tool stages it)');
+  assert.deepStrictEqual(E({ input: '@@:find\nfoo\n@@:rep\nbar\n' }), []);
+  assert.deepStrictEqual(E({ input: '' }), []);
+});
+
+// The sloppy tool also applies an update patch (`SloppyEngine::stage` tries `update_patch::parse`
+// first): measured with the tool on unread files — `*** Begin Patch` + `*** Update File:` (one and
+// two sections) + `*** End Patch` applied, and so did a bare `*** Update File:` that ends in
+// `*** End Patch`; `*** Move to:` is "Sloppy patches cannot move files", `*** Edit File:` is
+// "Missing file target". Before r1 of this review the gate read no target from the form.
+test('#158 r1: the `*** Update File:` headers of an update patch are edit targets', () => {
+  const a = resolve(CWD, 'src/a.ts');
+  const b = resolve(CWD, 'src/b.ts');
+  const hunk = '@@\n-foo\n+bar\n';
+  const upd = (p) => `*** Update File: ${p}\n${hunk}`;
+  assert.deepStrictEqual(E({ input: `*** Begin Patch\n${upd('src/a.ts')}*** End Patch\n` }), [a], 'one section (measured: applied)');
+  assert.deepStrictEqual(mutationCallTargets('edit', { input: `*** Begin Patch\n${upd('src/a.ts')}${upd('src/b.ts')}*** End Patch\n` }, CWD), [a, b], 'two sections (measured: both applied)');
+  assert.deepStrictEqual(E({ input: `${upd('src/a.ts')}*** End Patch\n` }), [a], 'bare `*** Update File:` with an end marker (measured: applied)');
+  assert.deepStrictEqual(E({ input: `\n\n*** Begin Patch\n${upd('src/a.ts')}*** End Patch\n` }), [a], 'blank lines before the envelope are skipped');
+  assert.deepStrictEqual(E({ input: `*** Begin Patch\r\n*** Update File: src/a.ts\r\n@@\r\n-foo\r\n+bar\r\n*** End Patch\r\n` }), [a], 'CRLF patch');
+  assert.deepStrictEqual(E({ input: `*** Begin Patch\n${upd('/abs/file.md')}*** End Patch\n` }), ['/abs/file.md'], 'absolute');
+  assert.deepStrictEqual(E({ input: `*** Begin Patch\n${upd('local://plan.md')}*** End Patch\n` }), [], 'a registered scheme names no file');
+  // the path is taken verbatim — the tool refuses surrounding whitespace and keeps quotes and `all`
+  assert.deepStrictEqual(E({ input: `*** Begin Patch\n${upd('"src/x all"')}*** End Patch\n` }), [resolve(CWD, '"src/x all"')], 'no JSON decoding, no all flag');
+  assert.deepStrictEqual(E({ input: `*** Begin Patch\n${upd('src/x all')}*** End Patch\n` }), [resolve(CWD, 'src/x all')]);
+  assert.deepStrictEqual(E({ input: `*** Begin Patch\n${upd('  src/a.ts  ')}*** End Patch\n` }), [resolve(CWD, '  src/a.ts  ')], 'whitespace is kept verbatim (pi-edit trims only for the wrapper test); the tool refuses it');
+  // header shapes the tool refuses name nothing (the form is then hashline, or the header is not recognised)
+  for (const [p, why] of [
+    [`*** Begin Patch\n*** Update File:src/a.ts\n${hunk}*** End Patch\n`, 'no space after the colon'],
+    [`*** Begin Patch\n*** Update File:\tsrc/a.ts\n${hunk}*** End Patch\n`, 'a tab after the colon'],
+    [`*** Begin Patch\n***  Update File: src/a.ts\n${hunk}*** End Patch\n`, 'two spaces after the stars'],
+    [`*** Begin Patch\n*** update file: src/a.ts\n${hunk}*** End Patch\n`, 'lower case'],
+    [`*** Begin Patch\n  *** Update File: src/a.ts\n${hunk}*** End Patch\n`, 'indented header'],
+    [`  *** Begin Patch\n${upd('src/a.ts')}*** End Patch\n`, 'indented envelope'],
+    [`*** begin patch\n${upd('src/a.ts')}*** End Patch\n`, 'lower-case envelope'],
+    [`*** Begin Patch\n*** Edit File: src/a.ts\n*** Find\nfoo\n*** Replace\nbar\n*** End Patch\n`, 'the historical *** Edit File: form (measured: "Missing file target")'],
+    [`*** Begin Patch\n*** Add File: src/a.ts\n+x\n*** End Patch\n`, 'Add File'],
+    [`*** Begin Patch\n*** Delete File: src/a.ts\n*** End Patch\n`, 'Delete File'],
+  ]) assert.deepStrictEqual(E({ input: p }), [], why);
+  // over-tracking the tool refuses: a `Move to:` section still gates its source
+  assert.deepStrictEqual(E({ input: `*** Begin Patch\n*** Update File: src/a.ts\n*** Move to: src/b.ts\n${hunk}*** End Patch\n` }), [a], '`Move to:` is refused ("cannot move files"); the destination is not read');
+  // `*** End Patch` ends the patch; text after it is refused by the tool and not read
+  assert.deepStrictEqual(E({ input: `*** Begin Patch\n${upd('src/a.ts')}*** End Patch\n${upd('src/b.ts')}` }), [a]);
+  assert.deepStrictEqual(E({ input: `*** Begin Patch\n${upd('src/a.ts')}*** End Patch\n@@:open src/b.ts\n@@:find\nfoo\n@@:rep\nbar\n` }), [a]);
+  // a hunk row `+[src/b.ts#1A2B]` starts with `+`, so it is no hashline header to either tool; a bare one is read
+  assert.deepStrictEqual(E({ input: `*** Begin Patch\n*** Update File: src/a.ts\n@@\n-foo\n+[src/b.ts#1A2B]\n*** End Patch\n` }), [a]);
+  assert.deepStrictEqual(E({ input: `*** Begin Patch\n*** Update File: src/a.ts\n@@\n-foo\n+bar\n[src/b.ts#1A2B]\n*** End Patch\n` }), [b, a], 'a bare header row is read (the hashline tool takes it behind leading text)');
+});
+
+// The `edit` result names what omp wrote, resolved: `details.path` on a single-file call and
+// `details.perFileResults[].path` on a multi-file one; a rename carries the destination in `path`
+// and the source in `sourcePath` (measured 2026-12-12, omp 19.5.1, sloppy and hashline alike).
+// mutationRoute prefers that over the authored input.
+test('#158 AC3: mutationRoute routes an edit to the files its result names, else the authored input', () => {
+  const a = resolve(CWD, 'src/a.ts');
+  const b = resolve(CWD, 'src/b.ts');
+  const sloppy = { input: '@@:open src/a.ts\n@@:find\nfoo\n@@:rep\nbar\n@@:open src/b.ts\n@@:find\nfoo\n@@:rep\nbar\n' };
+  const single = { diff: '-1|foo\n+1|bar', firstChangedLine: 1, op: 'update', path: a, oldText: 'foo\n', newText: 'bar\n' };
+  const multi = { diff: '…', firstChangedLine: 1, perFileResults: [{ path: a, diff: '…', firstChangedLine: 1, op: 'update', oldText: 'foo\n', newText: 'bar\n' }, { path: b, diff: '…', firstChangedLine: 1, op: 'update', oldText: 'foo\n', newText: 'bar\n' }] };
+  // measured shape of a hashline `[src/a.ts#TAG]\nMV src/b.ts`: path is the destination, sourcePath the source
+  const moved = { diff: '', op: 'update', move: b, sourcePath: a, path: b, oldText: 'x\n', newText: 'x\n' };
+  assert.deepStrictEqual(editResultFiles(single, CWD), [a]);
+  assert.deepStrictEqual(editResultFiles(multi, CWD), [a, b]);
+  assert.deepStrictEqual(editResultFiles(moved, CWD), [a, b], 'a rename changes both files (r1: the source was dropped)');
+  assert.deepStrictEqual(editResultFiles({ diff: '…', firstChangedLine: 1, perFileResults: [{ ...moved }, { path: resolve(CWD, 'c.ts'), op: 'update' }] }, CWD), [a, b, resolve(CWD, 'c.ts')], 'per-file rename');
+  assert.deepStrictEqual(editResultFiles({ diff: '', errorKind: 'not_found' }, CWD), [], 'a failed edit names no file');
+  assert.deepStrictEqual(editResultFiles(undefined, CWD), []);
+  assert.deepStrictEqual(editResultFiles({ path: 'local://plan.md', perFileResults: [{ path: 'xd://x', sourcePath: b }] }, CWD), [b], 'virtual paths in a result never enter the ledgers');
+  assert.deepStrictEqual(editResultFiles({ diff: '…', perFileResults: [{ path: a, op: 'update' }, { path: b, diff: '', isError: true }] }, CWD), [a], 'a per-file failure in a non-error result wrote nothing (r2)');
+  assert.deepStrictEqual(mutationRoute('edit', sloppy, multi, '', CWD), { kind: 'files', files: [a, b] });
+  assert.deepStrictEqual(mutationRoute('edit', { input: '@@:open src/a.ts\n@@:find\nfoo\n@@:rep\nbar\n' }, single, '', CWD), { kind: 'files', files: [a] });
+  assert.deepStrictEqual(mutationRoute('edit', { input: '[src/a.ts#1A2B]\nMV src/b.ts\n', path: 'src/a.ts', paths: ['src/a.ts'] }, moved, '', CWD), { kind: 'files', files: [a, b] }, 'the hashline rename tracks source and destination');
+  // the result wins over the input when they disagree (omp resolved the path; the gate's mirror is a fallback)
+  assert.deepStrictEqual(mutationRoute('edit', { input: '@@:open src/other.ts\n@@:find\nfoo\n@@:rep\nbar\n' }, single, '', CWD), { kind: 'files', files: [a] });
+  // no details at all: the authored input is the only source (older hosts)
+  assert.deepStrictEqual(mutationRoute('edit', sloppy, undefined, '', CWD), { kind: 'files', files: [a, b] });
+  // `write` keeps its own routing: a plain write has no path in details, the input names it
+  assert.deepStrictEqual(mutationRoute('write', { path: 'src/a.ts', content: 'x' }, { path: b }, '', CWD), { kind: 'files', files: [a] });
 });

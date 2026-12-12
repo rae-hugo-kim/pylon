@@ -24,3 +24,13 @@ statusLine:
 # docs/handoff/handoff_2026-11-17_omp-18-22-0-friction-audit.md §1 C1-C2, §9.
 commit:
   enabled: false
+
+# Temporary mitigation for #158 (user decision 2026-12-12): omp 19.5.0 made `sloppy` the
+# default edit mode, whose `edit` calls name files only in payload headers (`@@:open <path>`,
+# `*** Update File: <path>`); until the gate reader in
+# .omp/extensions/harness/gates/read-path.mjs is confirmed live in sloppy mode, pin the mode
+# whose targets the gates have always read. A running session took the change on its next
+# `edit` call (observed on 19.5.1); other sessions pick it up when they start. Not synced to
+# consumer repos (scripts/harness-sync.sh); the #158 decision gate decides whether this stays.
+edit:
+  mode: hashline
