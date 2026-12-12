@@ -430,9 +430,17 @@ function headerPaths(text) {
 
 /** Rust's `char::is_whitespace` — what pi-edit trims (`str::trim`): U+0085 is whitespace
  *  there and not in JavaScript, U+FEFF the other way round. One class for the trailing trim
- *  of `editTarget`, the header trim of `sloppyOpenPaths` and its `all`-flag test. */
+ *  of `editTarget`, the header trim of `sloppyOpenPaths` and its `all`-flag test. The trim
+ *  is an index walk, not a regex: an unanchored `WS+$` alternative re-scanned every run of
+ *  whitespace inside a header line, O(k²) in its length (review r4: a 100 KB header 4 s). */
 const RUST_WHITESPACE = /[\t-\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/;
-const RUST_TRIM = new RegExp(`^${RUST_WHITESPACE.source}+|${RUST_WHITESPACE.source}+$`, "g");
+function rustTrim(s) {
+	let start = 0;
+	let end = s.length;
+	while (start < end && RUST_WHITESPACE.test(s[start])) start++;
+	while (end > start && RUST_WHITESPACE.test(s[end - 1])) end--;
+	return start === 0 && end === s.length ? s : s.slice(start, end);
+}
 
 /** The form of an `edit` payload, as the tool decides it from the first non-blank line: a
  *  sloppy section list (`@@:open` / `@@:begin`), an update patch (`*** Begin Patch` or a
@@ -481,7 +489,7 @@ function sloppyOpenPaths(text) {
 	for (const line of text.split("\n")) {
 		if (SLOPPY_END.test(line)) break;
 		if (!line.startsWith(SLOPPY_OPEN)) continue;
-		const raw = line.slice(SLOPPY_OPEN.length).replace(RUST_TRIM, "");
+		const raw = rustTrim(line.slice(SLOPPY_OPEN.length));
 		if (raw.length === 0 || SLOPPY_ALL_FLAG.test(raw)) continue;
 		if (raw[0] !== '"') {
 			paths.push(raw);
@@ -524,8 +532,10 @@ function updateFilePaths(text) {
  *  fail-closed. Exported for the native-inspector oracle test. */
 export function editInputPaths(text) {
 	const paths = headerPaths(text);
-	if (SLOPPY_FORM.test(text)) paths.push(...sloppyOpenPaths(text));
-	else if (PATCH_FORM.test(text)) paths.push(...updateFilePaths(text));
+	// loops, not `push(...)`: a spread over a payload of 10^5+ headers exceeds the engine's
+	// argument limit (RangeError), and the tool_call adapter fails OPEN on an exception (r4)
+	const more = SLOPPY_FORM.test(text) ? sloppyOpenPaths(text) : PATCH_FORM.test(text) ? updateFilePaths(text) : [];
+	for (const p of more) paths.push(p);
 	return paths;
 }
 

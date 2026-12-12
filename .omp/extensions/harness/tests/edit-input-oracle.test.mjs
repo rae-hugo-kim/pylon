@@ -159,7 +159,7 @@ test('#158: editInputPaths names every file omp\'s native edit inspector stages,
   assert.equal(typeof native.editInspect, 'function', `omp ${native.version}: the native addon loads but exports no editInspect — the inspector API moved; re-mirror read-path.mjs against the new one`);
   const sorted = (xs) => [...new Set(xs)].sort();
   const disagreements = [];
-  let stagedRuns = 0;
+  const stagedRuns = { sloppy: 0, hashline: 0 };
   for (const [mode, input] of RUNS) {
     let inspected;
     try { inspected = native.editInspect(mode, JSON.stringify({ input })); }
@@ -170,7 +170,7 @@ test('#158: editInputPaths names every file omp\'s native edit inspector stages,
     }
     const staged = inspected.entries.length > 0 || inspected.fileOps.length > 0;
     if (!staged) continue;
-    stagedRuns++;
+    stagedRuns[mode]++;
     const ref = sorted(inspected.paths);
     const got = sorted(editInputPaths(input));
     if (ref.length === 0) { disagreements.push({ mode, input, why: 'staged without any path listed — the inspector no longer names the files it stages', inspected }); continue; }
@@ -178,5 +178,7 @@ test('#158: editInputPaths names every file omp\'s native edit inspector stages,
     if (missed.length) disagreements.push({ mode, input, why: 'staged: the gate misses a path the tool would open', missed, ref, got });
   }
   assert.deepEqual(disagreements, [], `omp ${native?.version}: ${JSON.stringify(disagreements, null, 1)}`);
-  assert.ok(stagedRuns >= 40, `the inspector staged only ${stagedRuns} of ${RUNS.length} runs — the corpus or the addon API changed shape`);
+  // per-mode floors (measured on 19.5.1: sloppy 60, hashline 13 of 102 inputs): a drift in one
+  // mode's inspector cannot hide behind the other's rows
+  assert.ok(stagedRuns.sloppy >= 40 && stagedRuns.hashline >= 8, `the inspector staged only ${JSON.stringify(stagedRuns)} of ${RUNS.length / 2} inputs per mode — the corpus or the addon API changed shape`);
 });

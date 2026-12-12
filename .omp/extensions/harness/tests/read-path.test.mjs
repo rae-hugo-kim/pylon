@@ -854,6 +854,19 @@ test('#158 AC2: every `@@:open <path>` header of a sloppy payload is an edit tar
     assert.deepStrictEqual(E({ input: blanks + tail }), want, label);
     assert.ok(performance.now() - started < 250, `${label}: ${(performance.now() - started).toFixed(0)} ms for 2,000 blank lines — the prefix regex backtracks`);
   }
+  // r4: whitespace runs INSIDE one header line are trimmed by an index walk — the unanchored
+  // `WS+$` regex alternative was O(k²) (100 KB header: 4 s on Bun); and a payload of more headers
+  // than the engine's argument limit must not throw (a spread `push(...)` did: RangeError, and
+  // the tool_call adapter fails open on an exception)
+  {
+    const started = performance.now();
+    assert.deepStrictEqual(E({ input: `@@:open ${'\u0085 '.repeat(50_000)}src/a.ts${' \u00A0'.repeat(50_000)}\n@@:find\nfoo\n@@:rep\nbar\n` }), [a], '200 KB of whitespace in one header');
+    assert.ok(performance.now() - started < 250, `${(performance.now() - started).toFixed(0)} ms for a 200 KB header — the trim is not linear`);
+    const many = Array.from({ length: 150_000 }, (_, i) => `@@:open f${i}.ts\n@@:find\nfoo\n@@:rep\nbar\n`).join('');
+    assert.equal(E({ input: many }).length, 150_000, '150,000 sloppy headers in one call');
+    const manyPatch = `*** Begin Patch\n${Array.from({ length: 150_000 }, (_, i) => `*** Update File: f${i}.ts\n@@\n-foo\n+bar\n`).join('')}*** End Patch\n`;
+    assert.equal(E({ input: manyPatch }).length, 150_000, '150,000 patch headers in one call');
+  }
   assert.deepStrictEqual(E({ input: '@@:begin\n' + body('src/a.ts') }), [a], '`@@:begin` opens the same form');
   // `@@:before` / `@@:after` / `@@:repn` bodies name no file of their own
   assert.deepStrictEqual(E({ input: '@@:open src/a.ts\n@@:find\nfoo\n@@:after\nnew\n@@:find\nx\n@@:repn\ny\n' }), [a]);
@@ -927,6 +940,7 @@ test('#158 r1: the `*** Update File:` headers of an update patch are edit target
   assert.deepStrictEqual(E({ input: `*** Begin Patch\n${upd('"src/x all"')}*** End Patch\n` }), [resolve(CWD, '"src/x all"')], 'no JSON decoding, no all flag');
   assert.deepStrictEqual(E({ input: `*** Begin Patch\n${upd('src/x all')}*** End Patch\n` }), [resolve(CWD, 'src/x all')]);
   assert.deepStrictEqual(E({ input: `*** Begin Patch\n${upd('  src/a.ts  ')}*** End Patch\n` }), [resolve(CWD, '  src/a.ts  ')], 'whitespace is kept verbatim (pi-edit trims only for the wrapper test); the tool refuses it');
+  assert.deepStrictEqual(E({ input: `*** Begin Patch\n\n${upd('src/a.ts')}*** End Patch\n` }), [a], 'a blank line after the envelope marker: the tool refuses it, the gate still reads the header (over-tracking)');
   // header shapes the tool refuses name nothing (the form is then hashline, or the header is not recognised)
   for (const [p, why] of [
     [`*** Begin Patch\n*** Update File:src/a.ts\n${hunk}*** End Patch\n`, 'no space after the colon'],
