@@ -24,8 +24,12 @@
 // `omp --version` is compared with the version recorded in .omp/state/omp-version.json; a change
 // emits one HARNESS NOTE (emitIfOmpChanged).
 //
-// Selective-commit probe (#139): on every call, `omp config get commit.enabled` is read in the session root;
-// `true` emits HARNESS SELECTIVE COMMIT ON with the `.omp/config.yml` fix (emitIfSelectiveCommitEnabled).
+// Config probes: on every call the effective omp settings are read once in the session root
+// (`omp config list --json`, ompSetting) and two keys are judged.
+//   - Selective commit (#139): `commit.enabled` `true` emits HARNESS SELECTIVE COMMIT ON with the
+//     `.omp/config.yml` fix (emitIfSelectiveCommitEnabled).
+//   - Reviewer nesting (#159): `task.maxRecursionDepth` from 0 to 1 (omp 19.4.0+ defaults to 1) emits
+//     HARNESS REVIEWER NESTING OFF with the `.omp/config.yml` fix (emitIfReviewerNestingBlocked).
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, renameSync, realpathSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
@@ -55,10 +59,15 @@ const OMP_VERSION_MAX_LENGTH = 64;   // longer than any real version; bounds wha
 // SIGTERM would otherwise hold the gate) keeps a hung omp from eating the caller's 15s gate budget,
 // which the ls-remote probe (10s) further down also draws on.
 const OMP_VERSION_TIMEOUT_MS = 2000;
-// `omp config get` loads the settings layers before answering (0.13 s measured 2026-11-18); the bound is
-// a hard kill for the same reason as above. Worst case at a UI session start is then 2 + 2 + 10 s, inside
-// the caller's 15 s gate budget (review r1).
+// `omp config list --json` loads the settings layers before answering (0.12 s measured on 19.5.1,
+// 2026-12-12); the bound is a hard kill for the same reason as above. It is read at most once per gate
+// run (ompSetting), so the worst case at a UI session start stays 2 + 2 + 10 s, inside the caller's
+// 15 s gate budget (#139 review r1).
 const OMP_CONFIG_TIMEOUT_MS = 2000;
+// The answer lists every setting (146 KB on 19.5.1); Node's default 1 MB cap would turn a larger list
+// into a silent probe.
+const OMP_CONFIG_MAX_BUFFER = 16 * 1024 * 1024;
+let ompSettingsMemo;   // parsed `omp config list --json` of the session root; null when it could not be read
 let linkedMemo;   // detectLinkedWorktree(cwd) result, computed at most once and only when something needs it
 function getLinked() {
   if (linkedMemo === undefined) linkedMemo = detectLinkedWorktree(cwd);
@@ -104,6 +113,10 @@ emitIfPolicyShadowed(cwd);
 // system prompt routes commits around the harness command layer. Runs before the source-repo skip and
 // on every call (same channel and cadence as HARNESS STALE).
 emitIfSelectiveCommitEnabled(cwd);
+// Reviewer-nesting probe (#159): while `task.maxRecursionDepth` leaves a depth-1 subagent without the
+// `task` tool, the reviewer cannot spawn Pass 2/3 and no review sidecar can be produced. Same placement
+// and cadence as the selective-commit probe, and the same settings read.
+emitIfReviewerNestingBlocked(cwd);
 // omp update probe (#31): only for a session start that has a UI context. index.ts passes
 // `has_ui: true` from session_start when the session has one (pinned by
 // tests/drift-recheck-wiring.test.mjs). Every other call leaves the one-shot note alone: the
@@ -426,31 +439,71 @@ function emitIfPolicyShadowed(root) {
 // cannot be computed before the commit (measured 2026-11-18 on 18.22.0 — handoff
 // 2026-11-17 §1 C1-C2, §9). Decision (user, 2026-11-18): the harness keeps ONE commit path, bash
 // `git commit`, and every checkout switches the feature off (`.omp/config.yml`: `commit.enabled: false`;
-// init/migrate write it, this probe reminds). The effective value is read with `omp config get` IN the
-// session root: native project settings are `<cwd>/.omp/config.yml` with no ancestor walk (omp
+// init/migrate write it, this probe reminds). The effective value is read IN the session root
+// (ompSetting): native project settings are `<cwd>/.omp/config.yml` with no ancestor walk (omp
 // settings.md), so the probe sees exactly what a session started here sees. While it reads `true` the fix
 // is emitted on EVERY call — session start, each turn start, after a commit — like HARNESS STALE:
 // resolution beats reporting, and a reminder that stops the moment the file is fixed needs no marker.
-// Silent when the value is `false`, the key is unknown (omp < 18.20.1 exits 1 with `Unknown setting`),
-// omp is not on PATH, or the call fails or times out — none of those is a state to fix here. The value is
-// read through `--json` (`{"key","value","type",…}`, `value` a real boolean): the plain form is ANSI-wrapped
-// under FORCE_COLOR (`\e[32mtrue\e[39m`, measured — NO_COLOR does not undo it), which a text compare would
-// read as silence (review r1). Any answer that is not a JSON object with `value: true` stays silent. Known
-// limit: a `--config` overlay that re-enables the feature for one session is invisible to a separate
-// `omp config get` process (residual surface in harness-harness_integration_contract). Never throws.
+// Silent when the value is `false`, the key is unknown (omp < 18.20.1), omp is not on PATH, or the call
+// fails or times out — none of those is a state to fix here. Any value that is not the boolean `true`
+// stays silent. Known limit: a `--config` overlay that re-enables the feature for one session is
+// invisible to a separate `omp config` process (residual surface in harness-harness_integration_contract).
+// Never throws.
 function emitIfSelectiveCommitEnabled(root) {
-  let enabled;
-  try {
-    const answer = execFileSync('omp', ['config', 'get', 'commit.enabled', '--json'],
-      { cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'], timeout: OMP_CONFIG_TIMEOUT_MS, killSignal: 'SIGKILL' });
-    enabled = JSON.parse(answer)?.value;
-  } catch { return; }
-  if (enabled !== true) return;
+  if (ompSetting(root, 'commit.enabled') !== true) return;
 
   // The fix names the KEY, not a block to add: a `.omp/config.yml` that already has a `commit:` mapping
   // (other keys under it) must get `enabled: false` inside it — a second top-level `commit:` would be
   // last-key-wins and silently drop the first mapping's keys (review r1).
   console.log('HARNESS SELECTIVE COMMIT ON: `omp config get commit.enabled` reads `true` in this checkout, so the system prompt routes commits through the eval `commit` namespace instead of bash `git commit` (compr/compush) — that path skips the harness command-layer guards (bypass tripwire, cross-repo guard, post-commit follow-ups) and the reviewer diff hash. Fix: in `.omp/config.yml` of this checkout set `enabled: false` under the top-level `commit:` key (create the key only if it is absent — a second `commit:` mapping would replace the first), then start a new session (/new) so the prompt sentence and the namespace drop out.');
+}
+
+// Reviewer-nesting probe (#159). omp 19.4.0 lowered the `task.maxRecursionDepth` default from 2 to 1
+// ("Subagents no longer start their own subagents by default"). The 3-pass review needs two generations:
+// a depth-0 session spawns the reviewer (depth 1) and the reviewer nest-spawns the adversary panel and
+// the code-reviewer (depth 2). omp strips `task` from a child at depth d when `max >= 0 && d >= max`
+// (`packages/coding-agent/src/task/executor.ts`, v19.5.1 — `atMaxDepth`), so with a value from 0 to 1
+// the reviewer (d = 1) starts without the tool, its Pass 0 returns "no task tool: review NOT performed",
+// no heterogeneous review sidecar is produced and review-gate blocks high/critical commits. A negative
+// value (no cap) or anything above 1 keeps the topology. The warning uses that same compare, so a
+// fractional value is judged the way omp judges it, and the value is the one omp's own getter returns:
+// a non-number in the file (`"1"`, `true`, `"-1"`, a list) reads as the default 1 (measured on 19.5.1).
+// This repo ships `task.maxRecursionDepth: 2` in `.omp/config.yml`; that file is not synced (the sync
+// overwrites and would erase a consumer's own settings), so a consumer learns the fix here. Same contract
+// as the selective-commit probe above: read IN the session root, emitted on EVERY call with no marker
+// (it stops the moment the file is fixed), silent when the value is not a number, the key is unknown,
+// omp is not on PATH, or the call fails or times out. Known limit: `omp config` runs as a separate
+// process, so a `--config` overlay is invisible in both directions — a session started with an overlay
+// of 2 over a file value of 1 is still reminded, and an overlay of 1 over a file value of 2 is not
+// (measured 2026-12-12: under an overlay of 1 a depth-0 session's reviewer had no `task` tool while
+// `omp config get` read 2). Never throws.
+function emitIfReviewerNestingBlocked(root) {
+  const max = ompSetting(root, 'task.maxRecursionDepth');
+  if (typeof max !== 'number' || !(max >= 0 && max <= 1)) return;
+
+  // The fix names the KEY, not a block to add, for the reason given in the selective-commit probe.
+  console.log(`HARNESS REVIEWER NESTING OFF: \`omp config get task.maxRecursionDepth\` reads \`${max}\` in this checkout (omp 19.4.0+ defaults to 1), so a subagent gets no \`task\` tool: the reviewer cannot spawn Pass 2/3 (adversary panel + code-reviewer) and returns "no task tool: review NOT performed", and review-gate blocks high/critical commits for lack of a review sidecar. Fix: in \`.omp/config.yml\` of this checkout set \`maxRecursionDepth: 2\` under the top-level \`task:\` key (create the key only if it is absent — a second \`task:\` mapping would replace the first), then start a new session so the setting is loaded.`);
+}
+
+// Effective value of one omp setting as a session started in `root` reads it; undefined when unknown.
+// ONE `omp config list --json` per gate run answers every config probe. The gate runs at every turn
+// start, and a `config get` per key would add a process per probe (list and get both take 0.12 s on
+// 19.5.1 — #159 review r1). The answer is `{ "<key>": { "value", "type", "description" } }` holding what
+// each setting's getter returns (`cli/config-cli.ts` `handleList`: the same shape in v18.20.1 and
+// v19.5.1; a set credential carries `redacted` instead of `value`). JSON, because omp colors its plain
+// output under FORCE_COLOR (`config get`: `\e[32mtrue\e[39m`, measured — NO_COLOR does not undo it), which
+// a text compare would read as silence (#139 review r1). Undefined when omp is not on PATH, exits non-zero,
+// is cut off by the timeout, prints something that is not JSON, or does not list the key. Never throws.
+function ompSetting(root, key) {
+  if (ompSettingsMemo === undefined) {
+    ompSettingsMemo = null;
+    try {
+      const answer = execFileSync('omp', ['config', 'list', '--json'],
+        { cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'], timeout: OMP_CONFIG_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: OMP_CONFIG_MAX_BUFFER });
+      ompSettingsMemo = JSON.parse(answer) ?? null;
+    } catch { /* unreadable: every probe stays silent */ }
+  }
+  return ompSettingsMemo?.[key]?.value;
 }
 
 // omp update probe (#31). A harness defect that only a NEW omp exposes cannot be caught by reading

@@ -34,3 +34,12 @@ commit:
 # consumer repos (scripts/harness-sync.sh); the #158 decision gate decides whether this stays.
 edit:
   mode: hashline
+
+# Subagent nesting: omp 19.4.0 lowered the `task.maxRecursionDepth` default from 2 to 1, which
+# strips the `task` tool from every subagent. The harness review topology needs two generations:
+# a depth-0 session spawns the reviewer (depth 1), and the reviewer nest-spawns the adversary
+# panel and the code-reviewer (depth 2). At 1 the reviewer returns "no task tool: review NOT
+# performed" and no heterogeneous review sidecar can be produced (#159; measured on 19.5.1 —
+# docs/handoff/handoff_2026-12-12_omp-19-5-1-friction-audit.md §1 C2).
+task:
+  maxRecursionDepth: 2
