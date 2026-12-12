@@ -1,7 +1,7 @@
 {
-  "omp_version": "18.22.0",
-  "audited_at": "2026-11-17",
-  "report": "docs/handoff/handoff_2026-11-17_omp-18-22-0-friction-audit.md",
+  "omp_version": "19.5.1",
+  "audited_at": "2026-12-12",
+  "report": "docs/handoff/handoff_2026-12-12_omp-19-5-1-friction-audit.md",
   "history": [
     {
       "omp_version": "18.3.0",
@@ -17,6 +17,11 @@
       "omp_version": "18.18.6",
       "audited_at": "2026-11-13",
       "report": "docs/handoff/handoff_2026-11-13_omp-18-18-6-friction-audit.md"
+    },
+    {
+      "omp_version": "18.22.0",
+      "audited_at": "2026-11-17",
+      "report": "docs/handoff/handoff_2026-11-17_omp-18-22-0-friction-audit.md"
     }
   ]
 }
