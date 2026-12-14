@@ -19,8 +19,10 @@ Single-perspective review misses bugs. Several independent reviewers catching th
 
 ### Pass 0: Topology Preflight (before Pass 1, before writing ANY artifact)
 Check your toolset first. If the `task` tool is ABSENT — either you are at the harness's
-recursion ceiling (`task.maxRecursionDepth`, default 2; measured: a depth-1 worker spawned
-you, landing you at depth 2) or your session's capability set excludes `task` (measured:
+recursion ceiling (`task.maxRecursionDepth`: omp 19.4.0+ defaults to 1, this harness requires 2
+in the project `.omp/config.yml`. At 2, measured: a depth-1 worker spawned you, landing you at
+depth 2. At 1, measured: you have no `task` even when a depth-0 session spawned you) or your
+session's capability set excludes `task` (measured:
 fast-tier worker sessions run with 'Allowed: none' even at depth 1; .omp/rules/harness-agent_routing.md)
 — do NOT review at all:
 - Perform no pass and write no artifact — no `docs/reviews/` report, no sidecar, no partial
@@ -31,6 +33,11 @@ fast-tier worker sessions run with 'Allowed: none' even at depth 1; .omp/rules/h
   session that HAS the `task` tool performs this protocol itself — Pass 1 as its own
   self-analysis, Pass 2/3 as its own depth-2 batch spawns; (3) with no `task` tool at all,
   escalate to a fresh top-level `omp -p` run.
+- If `omp config get task.maxRecursionDepth` reads 1 or less (and is not negative), say that first: none of
+  the three entry points works until the checkout's `.omp/config.yml` carries `maxRecursionDepth: 2`
+  under the top-level `task:` key and a new session is started (`harness-version-check` reports
+  this state as `HARNESS REVIEWER NESTING OFF`). The command does not see a `--config` overlay
+  of the session that spawned you, so a reading of 2 or more does not rule the ceiling out.
 - Do NOT ask the caller to supply adversary/code-reviewer results as sibling spawns: a
   caller blocked inside a `task` call cannot answer its child's `agent://` messages (measured
   deadlock, 2026-07-22, then via the `hub` tool; `hub` was retired in omp 18.3.0 — the

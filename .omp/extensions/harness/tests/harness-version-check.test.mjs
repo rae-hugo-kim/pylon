@@ -19,7 +19,8 @@
 //     single checkouts keep the original STALE; the worktree uses its own cache file
 //   - the omp update probe (#31) has its own file, omp-version-probe.test.mjs. The cases here never
 //     pass `has_ui`, so the probe does not run in them; the selective-commit probe (#139,
-//     selective-commit-probe.test.mjs) runs on every call and is kept silent here by a failing omp stub
+//     selective-commit-probe.test.mjs) and the reviewer-nesting probe (#159,
+//     recursion-depth-probe.test.mjs) run on every call and are kept silent here by a failing omp stub
 //
 // Fixture tags are ANNOTATED (`git tag -a`) on purpose: only annotated tags make
 // the tag-object sha differ from the commit sha, which is what the peeled-sha
@@ -37,11 +38,12 @@ import { skipUnless } from './helpers/capabilities.mjs';
 const GATE = join(dirname(fileURLToPath(import.meta.url)), '..', 'gates', 'harness-version-check.mjs');
 
 // Hermetic env: strip ambient GIT_* so a hook-provided GIT_DIR/GIT_INDEX_FILE cannot redirect fixtures,
-// and put a failing `omp` stub first on PATH so the selective-commit probe (#139) never reads the host's
-// real omp — on a host where `commit.enabled` is on, every fixture would otherwise carry its reminder.
+// and put a failing `omp` stub first on PATH so the config probes (#139 selective commit, #159 reviewer
+// nesting) never read the host's real omp — on a host where `commit.enabled` is on or
+// `task.maxRecursionDepth` is at its default of 1, every fixture would otherwise carry a reminder.
 // A failing omp is the probe's documented silent case. On POSIX the stub is a `sh` script; on Windows
 // `execFileSync` resolves a bare name only to `.com`/`.exe` (libuv `search_path` — a `.cmd` is never
-// found, review r1), so the stub is `omp.exe` = this node binary: `node config get commit.enabled --json`
+// found, review r1), so the stub is `omp.exe` = this node binary: `node config list --json`
 // fails on a missing module `config` and exits 1. (Hard link first; copy when tmp is on another volume.)
 const OMP_STUB_BIN = mkdtempSync(join(tmpdir(), 'hvc-omp-stub-'));
 if (process.platform === 'win32') {
