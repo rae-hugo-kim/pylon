@@ -648,7 +648,12 @@ export function astEditCallPaths(input, cwd) {
 	for (const entry of paths) {
 		if (typeof entry !== "string") continue;
 		for (const p of pathListParts(entry, cwd) ?? [unquoteTrim(entry)]) {
-			const t = localFileTarget(p, cwd);
+			// The head of each part is expanded as omp's search tools expand it before they
+			// resolve it (`kh` = `expandPath`, then the WSL drive mount) — `@/abs/x.ts`, `~/x.ts`,
+			// a Unicode space; gated as written, `@/abs/x.ts` named `<cwd>/@/abs/x.ts`, which
+			// does not exist, and the unread `/abs/x.ts` was rewritten (review r3 C4).
+			const expanded = wslMount(expandPath(p));
+			const t = routedUrl(expanded) ? null : localFileTarget(expanded, cwd);
 			if (t) out.push(t);
 		}
 	}

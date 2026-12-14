@@ -24,7 +24,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -159,6 +159,19 @@ test('astEditCallPaths: 한 항목의 목록을 omp처럼 나눈다 — `,`·`;`
 	// URL parts never enter the gate targets; a non-string entry is skipped
 	assert.deepEqual(targets(`${a};xd://nope`), [a]);
 	assert.deepEqual(astEditCallPaths({ paths: [42, null, `${a}`] }, root), [a]);
+});
+
+test('astEditCallPaths: 각 부분의 머리를 omp처럼 펼친다 — `@/abs`, `~/`, 유니코드 공백 (r3 C4)', (t) => {
+	const root = mkdtempReal('toolcmd-expand-');
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const abs = join(root, 'x.ts');
+	writeFileSync(abs, '');
+	const targets = (entry) => astEditCallPaths({ paths: [entry] }, root);
+	assert.deepEqual(targets(`@${abs}`), [abs], '@ before an absolute path is a mention marker, not a directory');
+	assert.deepEqual(targets('~/x.ts'), [join(homedir(), 'x.ts')]);
+	assert.deepEqual(targets('src/a\u00A0b.ts'), [join(root, 'src/a b.ts')], 'a Unicode space becomes a plain space');
+	assert.deepEqual(targets(`${abs},@${abs}`), [abs, abs], 'parts of a list are expanded too');
+	assert.deepEqual(targets('@local://plan.md'), [], 'a URL once the marker is off names no file');
 });
 
 test('mutationCallTargets: paths가 없거나 배열이 아니면 빈 목록, edit/write는 editTargets 위임', () => {
@@ -328,6 +341,14 @@ test('wiring: 중첩 ast_edit tool_result의 직접 적용(applied:true)과 top-
 	await result({ toolName: 'ast_edit', toolCallId: 'toolu_02', input: { ops: [], paths: ['src/b.ts'] }, isError: false, content: [], details: { ...staged([topTarget]), applied: true } }, ctxFor(top));
 	assert.equal(readBackpressure(top).status, 'UNKNOWN');
 	assert.ok(readLog(top).includes(topTarget));
+	// an errored top-level resolve that still reports written files (a stale preview applied in
+	// part) is tracked from those files (r3 C5); a plain failure without an apply record is not
+	const errored = session(t, ['src/e.ts', 'src/f.ts']);
+	const eTarget = join(errored, 'src', 'e.ts');
+	await result({ toolName: 'resolve', toolCallId: 'toolu_05', input: { reason: 'r' }, isError: true, content: [{ type: 'text', text: 'partial' }], details: apply([eTarget]).inner }, ctxFor(errored));
+	assert.ok(readLog(errored).includes(eTarget), JSON.stringify(readLog(errored)));
+	await result({ toolName: 'resolve', toolCallId: 'toolu_06', input: { reason: 'r' }, isError: true, content: [{ type: 'text', text: 'Nothing to resolve' }], details: undefined }, ctxFor(errored));
+	assert.equal(readLog(errored).includes(join(errored, 'src', 'f.ts')), false);
 	// top-level resolve (bash inactive): the REAL apply of a top-level staged ast_edit (r1 medium)
 	const res = session(t, ['src/c.ts']);
 	const resTarget = join(res, 'src', 'c.ts');

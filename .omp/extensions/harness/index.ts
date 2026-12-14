@@ -756,7 +756,11 @@ export default function harness(pi: HarnessExtensionApi): void {
 			// A `resolve` nested in bash fires no event of its own (measured); should one ever
 			// arrive, the parent bash result's record is its ledger source.
 			if (event.toolName === "resolve" && event.parentToolCallId) return;
-			if ((isEditToolName(event.toolName) || event.toolName === "resolve") && !event.isError) {
+			// A top-level `resolve` is routed whatever `isError` says: it can apply part of a stale
+			// preview and still return an error, and its details then carry the files it wrote
+			// (review r3 C5) — the classifier acts only on an apply record, so a plain failure
+			// routes nothing. A failed `edit`/`write`/`ast_edit` wrote or staged nothing.
+			if (event.toolName === "resolve" || (isEditToolName(event.toolName) && !event.isError)) {
 				// For `edit` the files the RESULT names (details.path / perFileResults[].path) come
 				// before the authored input: a sloppy payload (omp >=19.5.0 default) carries its
 				// files only in `@@:open` headers (#158). An ast_edit result — nested in bash or
