@@ -342,15 +342,17 @@ function normalizedFileList(files, cwd) {
 	return out;
 }
 
-/** Absolute file paths an ast_edit apply wrote. On omp >=17 the apply is the
- *  xd://resolve dispatch's `inner` ({ action, sourceToolName, sourceResultDetails });
- *  `sourceResultDetails.files` carries the ast_edit apply result. */
+/** Absolute file paths an ast_edit apply wrote. Since omp 19.1.0 the apply is the `resolve`
+ *  tool command's record on the bash result (`details.toolCommands[]`, `toolCommandRoute`):
+ *  `inner` is `{ action: "apply", reason, sourceToolName: "ast_edit", label,
+ *  sourceResultDetails }` and `sourceResultDetails.files` carries the ast_edit apply result
+ *  (measured 2026-12-14 on omp 19.6.0, #160). */
 export function resolvedAstEditFiles(details, cwd) {
 	return normalizedFileList(details?.sourceResultDetails?.files, cwd);
 }
 
-/** Absolute file paths on an ast_edit result's own details (`files`) — the
- *  direct-apply shape of an xd://ast_edit dispatch (dryRun:false). */
+/** Absolute file paths on an ast_edit result's own details (`files`) — the files a staged
+ *  preview matched (`applied: false`, measured) or a direct apply wrote (`applied: true`). */
 export function astEditResultFiles(details, cwd) {
 	return normalizedFileList(details?.files, cwd);
 }
@@ -382,17 +384,6 @@ export function editResultFiles(details, cwd) {
 		}
 	}
 	return [...out];
-}
-
-/** v17 xd:// device dispatch envelope on a `write` tool_result's details:
- *  `{ tool, mode, inner }` (tools/resolve.ts writeDeviceDispatch verifies the
- *  same shape). null unless the envelope matches — a plain file write has no
- *  `details.xdev`. */
-export function xdevEnvelope(details) {
-	const xdev = details && typeof details === "object" ? details.xdev : null;
-	if (!xdev || typeof xdev !== "object") return null;
-	if (typeof xdev.tool !== "string" || !("mode" in xdev)) return null;
-	return xdev;
 }
 
 /** Local files a grep/ast_grep result certified with `[path#TAG]` edit anchors.
@@ -555,17 +546,111 @@ export function searchTrackTargets(details, text, cwd) {
 	return [...out];
 }
 
-/** Local paths named in an xd://ast_edit dispatch body (JSON args `paths`).
- *  Globs pass through unchanged — context-gate allows non-existent paths
- *  (same semantics as the pre-v17 top-level ast_edit input.paths). */
-export function deviceArgPaths(input, cwd) {
-	let args;
-	try { args = JSON.parse(String(input?.content ?? "")); } catch { return []; }
-	if (!args || !Array.isArray(args.paths)) return [];
+/** What omp's search tools make of ONE `paths` entry before resolving it — a port of the
+ *  v19.6.0 bundle's search-path resolver (`a3` → `ise` → `Udt` → `Ar`, the same recovery the
+ *  `read` tool applies to a list). The entry is trimmed and one pair of surrounding double
+ *  quotes comes off (`xf`). An entry with no separator — `,`, `;` or whitespace outside `{…}`
+ *  and not escaped by `\` — is one path. So is an entry that exists on disk as written
+ *  (`lstat`; an error other than ENOENT/ENOTDIR/ENAMETOOLONG also keeps it whole). Otherwise
+ *  the first split that satisfies its own rule wins: by `;` (no part need exist), by `,`
+ *  (some part's base path exists), by whitespace, then by any of the three (every part's
+ *  base path exists; a part with a glob character but no slash that does not START with the
+ *  glob character stops these two). A part's base path is the path up to its first glob
+ *  segment; a URL part counts as existing. The parts are trimmed and unquoted again and
+ *  empty ones dropped; a split that leaves one part is used only when it dropped an empty
+ *  one. Measured 2026-12-14 on 19.6.0: `--paths "a.ts,b.ts"`, `"a.ts;b.ts"`,
+ *  `"a.ts b.ts"` each rewrote both files and `" a.ts"` the one — while the gate, judging
+ *  the literal string, saw a path that does not exist and let them through (review r2).
+ *  Null when the entry is one path. Selectors (`path:sel`) are not modelled: omp keeps an
+ *  entry whole when its selector-less path exists, which this port does not test. */
+const GLOB_CHARS = /[*?[{]/;
+const SEPARATOR = { comma: /,/, semicolon: /;/, whitespace: /\s/, mixed: /[,;\s]/ };
+function separatorIndex(text, kind, from = 0) {
+	if ((kind === "semicolon" || kind === "comma") && text.indexOf(kind === "semicolon" ? ";" : ",", from) < 0) return -1;
+	let depth = 0;
+	for (let i = from; i < text.length; i++) {
+		const ch = text[i];
+		if (ch === "\\" && i + 1 < text.length) {
+			i++;
+			continue;
+		}
+		if (ch === "{") depth++;
+		else if (ch === "}") {
+			if (depth > 0) depth--;
+		} else if (depth === 0 && SEPARATOR[kind].test(ch)) return i;
+	}
+	return -1;
+}
+function unquoteTrim(entry) {
+	const t = entry.trim();
+	return t.length > 1 && t.startsWith('"') && t.endsWith('"') ? t.slice(1, -1) : t;
+}
+const MISSING = new Set(["ENOENT", "ENOTDIR", "ENAMETOOLONG"]);
+/** omp `XP`: the part's base path (up to its first glob segment) exists; a URL always does. */
+function basePathExists(part, cwd) {
+	if (isVirtualPath(part)) return true;
+	const segments = part.replace(/\\/g, "/").split("/");
+	const firstGlob = segments.findIndex((s) => GLOB_CHARS.test(s));
+	const base = firstGlob === -1 ? part : firstGlob === 0 ? "." : segments.slice(0, firstGlob).join("/");
+	try {
+		statSync(resolve(cwd, base));
+		return true;
+	} catch (err) {
+		return !(err && err.code === "ENOENT") && !(err && err.code === "ENAMETOOLONG");
+	}
+}
+function splitParts(text, kind, requirement, cwd) {
+	const raw = [];
+	let start = 0;
+	for (let i = separatorIndex(text, kind); i >= 0; i = separatorIndex(text, kind, start)) {
+		raw.push(text.slice(start, i));
+		start = i + 1;
+	}
+	raw.push(text.slice(start));
+	if (raw.length < 2) return null;
+	const parts = raw.map(unquoteTrim).filter((p) => p.length > 0);
+	if (parts.length === 0 || (parts.length < 2 && raw.length === parts.length)) return null;
+	if ((kind === "whitespace" || kind === "mixed") && parts.some((p) => GLOB_CHARS.test(p) && !/[/\\]/.test(p) && !/^[*?[{]/.test(p))) return null;
+	if (requirement !== "none") {
+		const exists = parts.map((p) => basePathExists(p, cwd));
+		if (!(requirement === "all" ? exists.every(Boolean) : exists.some(Boolean))) return null;
+	}
+	return parts;
+}
+export function pathListParts(entry, cwd) {
+	const text = unquoteTrim(entry);
+	if (separatorIndex(text, "mixed") < 0) return null;
+	try {
+		lstatSync(resolve(cwd, text));
+		return null;
+	} catch (err) {
+		if (!(err && MISSING.has(err.code))) return null;
+	}
+	return splitParts(text, "semicolon", "none", cwd)
+		?? splitParts(text, "comma", "some", cwd)
+		?? splitParts(text, "whitespace", "all", cwd)
+		?? splitParts(text, "mixed", "all", cwd);
+}
+
+/** Local paths an `ast_edit` call names in `input.paths` — the parsed structured arguments
+ *  of the tool, whether it ran as a bash tool command (omp >=19.1.0: the nested `tool_call`
+ *  carries `{ ops, paths }`, measured 2026-12-14 on 19.6.0, #160) or as an ordinary tool.
+ *  Each entry is read as omp reads it: trimmed, unquoted, and split into the list omp
+ *  recovers from it (`pathListParts`) — a list entry gated as one literal string named a
+ *  path that does not exist and let every listed file through (review r2). Globs and
+ *  directories pass through unchanged — context-gate allows a path that does not exist
+ *  and judges an existing directory like a file (the semantics the top-level ast_edit
+ *  input.paths always had). */
+export function astEditCallPaths(input, cwd) {
+	const paths = input && typeof input === "object" ? input.paths : null;
+	if (!Array.isArray(paths)) return [];
 	const out = [];
-	for (const p of args.paths) {
-		const t = localFileTarget(p, cwd);
-		if (t) out.push(t);
+	for (const entry of paths) {
+		if (typeof entry !== "string") continue;
+		for (const p of pathListParts(entry, cwd) ?? [unquoteTrim(entry)]) {
+			const t = localFileTarget(p, cwd);
+			if (t) out.push(t);
+		}
 	}
 	return out;
 }
@@ -818,19 +903,6 @@ export function editTargets(toolName, input, cwd) {
 	return [];
 }
 
-/** tool_call-side pre-edit gate targets. v17 ast_edit rides `write` with a JSON
- *  body — its `paths` MUST still context-gate (read-before-edit): a bare URI
- *  guard would silently drop the pre-edit invariant for AST rewrites. The device
- *  detection normalizes the same path aliases editTargets honors (path /
- *  file_path / filePath), so an alias-shaped dispatch cannot slip past the gate
- *  (review 2026-07-16 M1 — defense-in-depth; shipped transport sends `path`), and
- *  it runs on the UNWRAPPED path: `[xd://ast_edit#1A2B]` dispatches the device too. */
-/** ast_edit device address — tolerate the single-slash normalized form and
- *  scheme case variants (r3: exact `xd://ast_edit` match let `xd:/ast_edit`
- *  fall through to editTargets, whose URI guard DROPPED the path — silently
- *  skipping read-before-edit for the device's body paths). */
-const AST_EDIT_DEVICE = /^xd:\/{1,2}ast_edit$/i;
-
 /** Reason a mutating call must be refused before any file is judged, or null: a
  *  `write` whose path does not say which file omp would open (`unresolvableWrite`).
  *  index.ts blocks the call with this text at tool_call; it quotes the path as authored. */
@@ -842,47 +914,77 @@ export function mutationRefusal(toolName, input) {
 	return `HARNESS BLOCK: write path ${authored} ${why} — the harness cannot tell which file omp would open. Pass the plain path.`;
 }
 
+/** tool_call-side pre-edit gate targets. `ast_edit` names its files in `input.paths`
+ *  (`astEditCallPaths`) — its targets MUST context-gate (read-before-edit) exactly like
+ *  an `edit`/`write` path, nested in bash or not. */
 export function mutationCallTargets(toolName, input, cwd) {
-	const rawPath = writePath(input);
-	if (toolName === "write" && typeof rawPath === "string" && AST_EDIT_DEVICE.test(rawPath.trim())) {
-		return deviceArgPaths(input, cwd);
-	}
+	if (toolName === "ast_edit") return astEditCallPaths(input, cwd);
 	return editTargets(toolName, input, cwd);
 }
 
-/** tool_result-side ledger routing for mutating tools. The xdev envelope is
- *  checked BEFORE plain file targets — structurally fixing the ordering the
- *  v16 wiring got wrong under v17 (device writes fell into the generic file
- *  branch and tracked only the bogus device path). Kinds:
- *    read-anchors — xd grep/ast_grep dispatch: record files as read
- *    apply        — the REAL write (xd resolve-apply / ast_edit direct apply)
- *    preview      — staged ast_edit preview: backpressure-invalidate only
- *    device       — other xd devices: touch no local files
+/** Ledger route of ONE tool-command record — a bash result's `details.toolCommands[]` entry
+ *  (omp >=19.1.0: `{ tool, mode, exitCode, args, tier, inner }`, `inner` = the tool's own
+ *  result details, absent when the command was blocked or failed — measured 2026-12-14 on
+ *  19.6.0, #160), or the same shape built from a tool's own `tool_result` (`mutationRoute`).
+ *  Only `inner` is read — never the bash output: the `[path#TAG]` header fallback of the
+ *  top-level grep tool would let any command's `printf` in the same line certify a file as
+ *  read (review r1). Kinds:
+ *    read-anchors — grep/ast_grep: record the anchored files (`inner.files`) as read
+ *    apply        — the REAL write: `resolve` applying a staged ast_edit
+ *                   (`inner.sourceResultDetails.files`), or an ast_edit that applied directly
+ *    preview      — staged ast_edit (`inner.applied` not true): backpressure-invalidate only,
+ *                   on the files the preview matched (`inner.files`, trusted as-is when it is
+ *                   an array) else the paths the call named (`args.paths`)
+ *    none         — anything else (a reject, a resolve of another tool, a blocked or failed
+ *                   command, a tool that touches no local file) */
+export function toolCommandRoute(entry, cwd) {
+	if (!entry || typeof entry !== "object" || typeof entry.tool !== "string") return { kind: "none", files: [] };
+	const inner = entry.inner && typeof entry.inner === "object" ? entry.inner : null;
+	if (entry.tool === "grep" || entry.tool === "ast_grep") {
+		return { kind: "read-anchors", files: searchTrackTargets(inner, "", cwd) };
+	}
+	if (entry.tool === "ast_edit") {
+		if (inner && inner.applied === true) return { kind: "apply", files: astEditResultFiles(inner, cwd) };
+		if (!inner) return { kind: "none", files: [] };
+		return { kind: "preview", files: Array.isArray(inner.files) ? astEditResultFiles(inner, cwd) : astEditCallPaths(entry.args, cwd) };
+	}
+	if (entry.tool === "resolve" && inner && inner.action === "apply" && inner.sourceToolName === "ast_edit") {
+		return { kind: "apply", files: resolvedAstEditFiles(inner, cwd) };
+	}
+	return { kind: "none", files: [] };
+}
+
+/** Routes of the tool commands a bash result records, in invocation order. An `ast_edit`
+ *  record is skipped: the ast_edit that ran inside bash fired its own nested `tool_result`
+ *  (measured) and `mutationRoute` routes that one — it fires even when the bash line is
+ *  backgrounded and this result never carries the record (review r1). `resolve` fires no
+ *  event of its own, so its apply is routed from here. [] when nothing is recorded. */
+export function toolCommandRoutes(details, cwd) {
+	const commands = details && typeof details === "object" ? details.toolCommands : null;
+	if (!Array.isArray(commands)) return [];
+	const out = [];
+	for (const entry of commands) {
+		if (entry && typeof entry === "object" && entry.tool === "ast_edit") continue;
+		const route = toolCommandRoute(entry, cwd);
+		if (route.kind !== "none") out.push(route);
+	}
+	return out;
+}
+
+/** tool_result-side ledger routing for mutating tools. Kinds:
+ *    apply        — an `ast_edit` result that applied directly (`details.applied` true), or a
+ *                   top-level `resolve` result applying a staged ast_edit (bash inactive)
+ *    preview      — a staged `ast_edit` result: backpressure-invalidate only
  *    files        — plain file write/edit targets: for `edit`, the files the RESULT names
  *                   (`editResultFiles` — omp reports what it wrote, resolved) when it names
- *                   any, else the authored input (#158) */
-export function mutationRoute(toolName, input, details, text, cwd) {
-	if (toolName === "write") {
-		const xdev = xdevEnvelope(details);
-		if (xdev) {
-			if (xdev.tool === "grep" || xdev.tool === "ast_grep") {
-				return { kind: "read-anchors", files: searchTrackTargets(xdev.inner, text, cwd) };
-			}
-			if (xdev.tool === "ast_edit") {
-				const inner = xdev.inner && typeof xdev.inner === "object" ? xdev.inner : null;
-				return inner && inner.applied === true
-					? { kind: "apply", files: astEditResultFiles(inner, cwd) }
-					: { kind: "preview", files: deviceArgPaths(input, cwd) };
-			}
-			if (xdev.tool === "resolve") {
-				const inner = xdev.inner && typeof xdev.inner === "object" ? xdev.inner : null;
-				if (inner && inner.action === "apply" && inner.sourceToolName === "ast_edit") {
-					return { kind: "apply", files: resolvedAstEditFiles(inner, cwd) };
-				}
-				return { kind: "device" };
-			}
-			return { kind: "device" };
-		}
+ *                   any, else the authored input (#158)
+ *    none         — a `resolve` result that applied nothing of ast_edit's
+ *  An `ast_edit` or `resolve` result is classified exactly like a bash tool-command record
+ *  (`toolCommandRoute`), nested in bash or not. */
+export function mutationRoute(toolName, input, details, cwd) {
+	if (toolName === "ast_edit" || toolName === "resolve") {
+		const route = toolCommandRoute({ tool: toolName, args: input, inner: details }, cwd);
+		return route.kind === "none" && toolName === "ast_edit" ? { kind: "preview", files: astEditCallPaths(input, cwd) } : route;
 	}
 	if (toolName === "edit") {
 		const reported = editResultFiles(details, cwd);

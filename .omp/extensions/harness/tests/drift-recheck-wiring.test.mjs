@@ -65,13 +65,18 @@ test('bash tool_result: recheck is gated on a successful git commit', () => {
 });
 
 test('bash tool_result: drift note is APPENDED to the existing event content, not a replacement', () => {
+  // The patch is built by resultPatch (shared with the mermaid warning since #160) from the
+  // notes the bash branch queued after the gate call.
   const bash = bashBranch();
-  const patch = bash.search(/content:\s*\[\s*\.\.\.\s*\(\s*event\.content\s*\?\?\s*\[\]\s*\)\s*,\s*\{\s*type:\s*"text"\s*,\s*text:/);
-  assert.notEqual(patch, -1,
-    'the patch must spread the original event.content and append ONE text part carrying the note');
+  const patch = bash.search(/return resultPatch\(event, mermaidProblems, notes\)/);
+  assert.notEqual(patch, -1, 'the bash branch must hand its notes to resultPatch');
   const call = bash.search(RECHECK_CALL);
   assert.ok(patch > call, 'the content patch must be built from the gate call result');
   assert.match(bash, /\.stdout/, 'the appended note must come from the gate stdout');
+  const helper = src.match(/function resultPatch\([\s\S]*?\n\}/);
+  assert.ok(helper, 'resultPatch must exist');
+  assert.match(helper[0], /content:\s*\[\s*\.\.\.\s*\(\s*event\.content\s*\?\?\s*\[\]\s*\)\s*,\s*\{\s*type:\s*"text"\s*,\s*text:/,
+    'the patch must spread the original event.content and append ONE text part carrying the note');
 });
 
 test('session_start keeps the gate default window (no max_age_ms override)', () => {

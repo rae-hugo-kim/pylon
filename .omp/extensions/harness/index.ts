@@ -3,10 +3,12 @@
 // lived in `.claude/settings.json` (PreToolUse/PostToolUse/... hooks).
 //
 // Event mapping (Claude Code -> OMP):
-//   PreToolUse  Edit|Write   -> tool_call  edit|write            : cross-repo guard (blocking, in-process — #15 ①:
-//     a target in another repo needs that repo's discipline file in the read ledger) then context-gate (blocking; an
-//     xd://ast_edit device write pre-gates the paths named in its JSON body — read-before-edit holds). A `write` whose
-//     path does not say which file omp opens (a second [path] wrapper, a file:// URL) is refused first (#152)
+//   PreToolUse  Edit|Write   -> tool_call  edit|write|ast_edit   : cross-repo guard (blocking, in-process — #15 ①:
+//     a target in another repo needs that repo's discipline file in the read ledger) then context-gate (blocking).
+//     An ast_edit run as a bash tool command (omp >=19.1.0) fires its own NESTED tool_call (parentToolCallId =
+//     the bash call, input = the parsed `{ ops, paths }`) and a block there blocks the command (#160) — read-before-edit
+//     holds on its `paths`. A `write` whose path does not say which file omp opens (a second [path] wrapper,
+//     a file:// URL) is refused first (#152)
 //   PreToolUse  Bash         -> tool_call  bash                 : destructive-guard (advisory), commit-tripwire + cross-repo guard
 //     (blocking, in-process — #15 ②: commit/push into another discipline-bearing repo or an unresolvable target)
 //   PreToolUse  mcp__*       -> tool_call  mcp__*               : mcp-gate (advisory)
@@ -18,9 +20,12 @@
 //   BeforeAgentStart -> before_agent_start                      : harness-version-check (1h window; agent-facing reminder) + kickoff-detector
 //   PostToolUseFailure Bash  -> tool_result bash (isError)      : backpressure-failure-tracker
 //   (none)      Bash (background start, details.async.state "running") : breadcrumb PENDING only — no verdict, no tracker (#40)
-//   PostToolUse Edit|Write   -> tool_result edit|write           : mutationRoute -> write-tracker + backpressure-invalidator + mermaid-check
-//     (v17 xd:// dispatches ride `write`: ast_edit preview only invalidates backpressure, the REAL
-//      apply is tracked via the xd://resolve dispatch envelope; xd grep/ast_grep results record read anchors)
+//   PostToolUse Edit|Write   -> tool_result edit|write|ast_edit|resolve : mutationRoute -> write-tracker + backpressure-invalidator + mermaid-check
+//     (an ast_edit result — nested in bash or top-level — is a staged preview (invalidate only) or a direct apply;
+//      a top-level resolve result (bash inactive) is the apply of a staged ast_edit)
+//   PostToolUse Bash (tool commands) -> tool_result bash        : toolCommandRoutes over details.toolCommands[], BEFORE the
+//     verification tracker — the `resolve` apply (the REAL write, no nested event of its own) is tracked like a write,
+//     grep/ast_grep records read anchors, the ast_edit record is skipped (its nested tool_result above owns it) (#160)
 //   UserPromptSubmit         -> before_agent_start              : kickoff-detector (message injection)
 //   SessionStart             -> session_start                   : harness-version-check
 //
@@ -49,7 +54,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { absolutize, commitBypassTripwire, commitTargetDir, isGitCommit, isWipCommit, verificationCwd } from "./gates/git-commit-detect.mjs";
 import { crossRepoBashVerdict, crossRepoMutationVerdict } from "./gates/cross-repo.mjs";
-import { mutationCallTargets, mutationRefusal, mutationRoute, readTarget, searchTrackTargets } from "./gates/read-path.mjs";
+import { mutationCallTargets, mutationRefusal, mutationRoute, readTarget, searchTrackTargets, toolCommandRoutes } from "./gates/read-path.mjs";
 import { repoToplevel } from "./gates/repo-root.mjs";
 import { checkMermaidFile, MERMAID_SUPPORTED } from "./mermaid-check";
 
@@ -59,9 +64,10 @@ const GATE_TIMEOUT_MS = 3_000;
 // at index-commit time, in the repo actually being committed to — see AC1/AC6.)
 const VERSION_CHECK_TIMEOUT_MS = 15_000;
 
-/** Tools that create or mutate files (Claude Code's Edit|Write matcher). v17 moved
- *  ast_edit behind the xd:// device transport, so it arrives as `write` here. */
-const isEditToolName = (name: string): boolean => name === "edit" || name === "write";
+/** Tools that create or mutate files (Claude Code's Edit|Write matcher). `ast_edit` names
+ *  its files in `input.paths` — as an ordinary tool or as a bash tool command (omp >=19.1.0),
+ *  whose nested tool_call/tool_result carry the same input (#160). */
+const isEditToolName = (name: string): boolean => name === "edit" || name === "write" || name === "ast_edit";
 
 interface ContentChunk {
 	type: string;
@@ -71,6 +77,8 @@ interface ContentChunk {
 interface ToolCallEvent {
 	toolName: string;
 	toolCallId?: string;
+	/** The bash call a tool command ran inside (omp >=19.1.0); absent on a direct call. */
+	parentToolCallId?: string;
 	input?: Record<string, unknown>;
 }
 
@@ -492,16 +500,26 @@ function latestUserText(event: unknown, ctx: HarnessCtx): string {
 	return "";
 }
 
-/** Append a HARNESS WARNING chunk when any mermaid block failed to parse. */
-function mermaidResultPatch(event: ToolResultEvent, problems: string[]): ToolResultPatch | undefined {
-	if (!problems.length) return undefined;
-	const text = [
-		"HARNESS WARNING: invalid mermaid diagram(s) in this edit — the OMP bundled parser rejected:",
-		...problems.map((problem) => `  - ${problem}`),
-		`Supported types: ${MERMAID_SUPPORTED}.`,
-		"Fix the block(s) and re-save; docs are rendered by Obsidian/GitHub and the OMP TUI.",
-	].join("\n");
-	return { content: [...(event.content ?? []), { type: "text", text }] };
+/** Chunks the agent sees appended to a tool result: the mermaid HARNESS WARNING when any
+ *  block failed to parse, then each note (post-commit drift, cycle boundary). */
+function resultPatch(event: ToolResultEvent, mermaidProblems: string[], notes: string[] = []): ToolResultPatch | undefined {
+	const texts = [...notes];
+	if (mermaidProblems.length) {
+		texts.unshift([
+			"HARNESS WARNING: invalid mermaid diagram(s) in this edit — the OMP bundled parser rejected:",
+			...mermaidProblems.map((problem) => `  - ${problem}`),
+			`Supported types: ${MERMAID_SUPPORTED}.`,
+			"Fix the block(s) and re-save; docs are rendered by Obsidian/GitHub and the OMP TUI.",
+		].join("\n"));
+	}
+	if (!texts.length) return undefined;
+	return { content: [...(event.content ?? []), { type: "text", text: texts.join("\n\n") }] };
+}
+
+/** A ledger route of `mutationRoute` / `toolCommandRoutes` (gates/read-path.mjs). */
+interface LedgerRoute {
+	kind: string;
+	files: string[];
 }
 
 export default function harness(pi: HarnessExtensionApi): void {
@@ -528,6 +546,38 @@ export default function harness(pi: HarnessExtensionApi): void {
 			return;
 		}
 		await runGate(script, { tool_name: script === "backpressure-invalidator.mjs" ? "Write" : "Bash", tool_input, session_state: { cwd: root } });
+	};
+
+	/** Ledger effects of one route. `mermaidProblems` collects the `.md` parse failures of
+	 *  an apply/files route for the caller's result patch. */
+	const trackRoute = async (route: LedgerRoute, ctx: HarnessCtx, mermaidProblems: string[]): Promise<void> => {
+		const session_state = { cwd: ctx.cwd };
+		// grep/ast_grep tool commands mint [path#TAG] edit anchors exactly like the top-level
+		// grep tool — record them as read or context-gate false-blocks an anchored edit.
+		if (route.kind === "read-anchors") {
+			if (route.files.length) await runGate("read-tracker.mjs", { tool_name: "Read", tool_input: { file_paths: route.files }, session_state });
+			return;
+		}
+		// Staged ast_edit preview: backpressure-invalidator as a BEST-EFFORT early fallback.
+		// The breadcrumb (phantom until apply, false on discard) and write-tracker are
+		// deferred to the `resolve` apply.
+		if (route.kind === "preview") {
+			for (const filePath of route.files) {
+				await trackBackpressure("backpressure-invalidator.mjs", { file_path: filePath }, filePath);
+			}
+			return;
+		}
+		// "apply" (the REAL write of a staged preview, the files the resolve record names)
+		// and "files" (plain write/edit) share full tracking.
+		for (const filePath of route.files) {
+			const payload: GatePayload = { tool_name: "Write", tool_input: { file_path: filePath }, session_state };
+			await runGate("write-tracker.mjs", payload);
+			await trackBackpressure("backpressure-invalidator.mjs", { file_path: filePath }, filePath);
+			await runGate("breadcrumb-tracker.mjs", payload);
+			for (const problem of await checkMermaidFile(filePath)) {
+				mermaidProblems.push(`${relative(ctx.cwd, filePath)}: ${problem}`);
+			}
+		}
 	};
 
 	pi.on("tool_call", async (event, ctx) => {
@@ -657,8 +707,28 @@ export default function harness(pi: HarnessExtensionApi): void {
 				const toolCwd = cwdInput ? absolutize(cwdInput, ctx.cwd) : ctx.cwd;
 				const toolEnv = event.input?.env && typeof event.input.env === "object" ? event.input.env : {};
 				const target = verificationCwd(command, toolCwd, toolEnv);
-				const tracker = bashRunFailed(event) ? "backpressure-failure-tracker.mjs" : "backpressure-tracker.mjs";
-				await trackBackpressure(tracker, { command }, target);
+				// Tool commands that ran inside this bash call (omp >=19.1.0): details.toolCommands[]
+				// records each with its own result details, in invocation order — the `resolve` that
+				// applied a staged ast_edit (the REAL write; it fires no nested event of its own), a
+				// grep/ast_grep's anchors; the ast_edit record itself is skipped, its nested
+				// tool_result below is the preview's source. Routed whatever the exit code: each
+				// record carries its own outcome, and a blocked or failed command has no `inner`
+				// (measured 2026-12-14 on 19.6.0, #160).
+				const mermaidProblems: string[] = [];
+				const routes = toolCommandRoutes(event.details, ctx.cwd);
+				for (const route of routes) {
+					await trackRoute(route, ctx, mermaidProblems);
+				}
+				// A verification verdict from a line that also APPLIED a staged edit: this result does
+				// not say whether the test ran before or after the write (`node --test && resolve`,
+				// `resolve && node --test`), so a PASS is not recorded — the invalidation stands and
+				// the agent re-runs the verification on its own — while a FAIL is positive evidence
+				// of breakage and lands on top of the invalidation (review r1 found a FAIL written
+				// first downgraded to UNKNOWN; review r2 found a PASS written last certifying an edit
+				// the test never saw).
+				const applied = routes.some((route) => route.kind === "apply");
+				if (bashRunFailed(event)) await trackBackpressure("backpressure-failure-tracker.mjs", { command }, target);
+				else if (!applied) await trackBackpressure("backpressure-tracker.mjs", { command }, target);
 				// A commit "succeeded" only if the repo it targeted gained a commit; without a
 				// snapshot (no single trusted target, e.g. commits into two repos) the exit code decides.
 				const commit = isGitCommit(command) ? await commitOutcome(event) : null;
@@ -673,56 +743,29 @@ export default function harness(pi: HarnessExtensionApi): void {
 				// ui.notify is human-facing only. Non-blocking by design: a stale harness never
 				// invalidates the commit itself (blocking here would force a remote-wins sync
 				// onto a dirty tree — the exact hazard we avoid).
+				const notes: string[] = [];
 				if (landed) {
-					const notes: string[] = [];
 					const drift = await runGate("harness-version-check.mjs", { session_state, max_age_ms: DRIFT_RECHECK_MAX_AGE_MS }, VERSION_CHECK_TIMEOUT_MS);
 					const driftNote = drift.stdout.trim();
 					if (driftNote) notes.push(driftNote);
 					// Cycle-boundary nudge: only non-WIP commits mark a cycle end (see CYCLE_BOUNDARY_NOTE).
 					if (!isWipCommit(command)) notes.push(CYCLE_BOUNDARY_NOTE);
-					if (notes.length) return { content: [...(event.content ?? []), { type: "text", text: notes.join("\n\n") }] };
 				}
-				return;
+				return resultPatch(event, mermaidProblems, notes);
 			}
-			if (isEditToolName(event.toolName) && !event.isError) {
-				// v17 xd:// device dispatches ride `write` (details.xdev envelope); mutationRoute
-				// classifies them BEFORE plain file targets — structurally fixing the ordering that
-				// let device writes fall into the generic branch and track only the bogus device
-				// path (live-reproduced on omp 17.0.1, 2026-07-16; contract tests: xdev-dispatch).
+			// A `resolve` nested in bash fires no event of its own (measured); should one ever
+			// arrive, the parent bash result's record is its ledger source.
+			if (event.toolName === "resolve" && event.parentToolCallId) return;
+			if ((isEditToolName(event.toolName) || event.toolName === "resolve") && !event.isError) {
 				// For `edit` the files the RESULT names (details.path / perFileResults[].path) come
 				// before the authored input: a sloppy payload (omp >=19.5.0 default) carries its
-				// files only in `@@:open` headers (#158).
-				const route = mutationRoute(event.toolName, event.input, event.details, textChunks(event.content), ctx.cwd);
-				// xd grep/ast_grep results mint [path#TAG] edit anchors exactly like the top-level
-				// grep tool — record them as read or context-gate false-blocks an anchored edit.
-				if (route.kind === "read-anchors") {
-					if (route.files.length) await runGate("read-tracker.mjs", { tool_name: "Read", tool_input: { file_paths: route.files }, session_state });
-					return;
-				}
-				// Staged ast_edit preview: backpressure-invalidator as a BEST-EFFORT early fallback
-				// (from the device args' paths). The breadcrumb (phantom until apply, false on
-				// discard) and write-tracker are deferred to the xd://resolve apply below.
-				if (route.kind === "preview") {
-					for (const filePath of route.files) {
-						await trackBackpressure("backpressure-invalidator.mjs", { file_path: filePath }, filePath);
-					}
-					return;
-				}
-				// Other xd devices (generate_image, MCP tools, …) touch no local files.
-				if (route.kind === "device") return;
-				// "apply" (the REAL write of a staged preview, resolved from the dispatch envelope's
-				// inner file list) and "files" (plain write/edit) share full tracking.
+				// files only in `@@:open` headers (#158). An ast_edit result — nested in bash or
+				// top-level — is a staged preview (invalidate only) or a direct apply
+				// (`details.applied`); a top-level `resolve` result (bash inactive) is the apply.
+				const route = mutationRoute(event.toolName, event.input, event.details, ctx.cwd);
 				const mermaidProblems: string[] = [];
-				for (const filePath of route.files) {
-					const payload: GatePayload = { tool_name: "Write", tool_input: { file_path: filePath }, session_state };
-					await runGate("write-tracker.mjs", payload);
-					await trackBackpressure("backpressure-invalidator.mjs", { file_path: filePath }, filePath);
-					await runGate("breadcrumb-tracker.mjs", payload);
-					for (const problem of await checkMermaidFile(filePath)) {
-						mermaidProblems.push(`${relative(ctx.cwd, filePath)}: ${problem}`);
-					}
-				}
-				return mermaidResultPatch(event, mermaidProblems);
+				await trackRoute(route, ctx, mermaidProblems);
+				return resultPatch(event, mermaidProblems);
 			}
 		} catch (err) {
 			pi.logger?.warn?.(`HARNESS WARNING: tool_result adapter error: ${err instanceof Error ? err.message : String(err)}`);

@@ -128,17 +128,24 @@ test('index.ts wires the lifecycle this fix depends on', () => {
     'breadcrumb-surface must surface docs/sum at session_start');
 });
 
-test('index.ts records ast_edit only on the real apply, not the preview (F2, v17 라우팅)', () => {
-  // v17: ast_edit rides the xd:// device transport; preview/apply classification lives in
-  // read-path.mjs mutationRoute (behavior unit-tested in xdev-dispatch.test.mjs). The wiring
-  // contract here: index.ts must route mutating tool_results through mutationRoute, run ONLY
-  // backpressure-invalidator on "preview", feed "read-anchors" to read-tracker, and share the
-  // full tracking chain (write-tracker + invalidator + breadcrumb) on apply/files.
+test('index.ts records ast_edit only on the real apply, not the preview (F2, tool-command 라우팅)', () => {
+  // omp >=19.1.0: ast_edit runs as a bash tool command; preview/apply classification lives in
+  // read-path.mjs (toolCommandRoute for the bash result's details.toolCommands[], mutationRoute
+  // for a top-level ast_edit result — behavior unit-tested in tool-command-dispatch.test.mjs).
+  // The wiring contract here: index.ts must classify mutating tool_results via mutationRoute
+  // and bash results via toolCommandRoutes, run ONLY backpressure-invalidator on "preview",
+  // feed "read-anchors" to read-tracker, and share the full tracking chain (write-tracker +
+  // invalidator + breadcrumb) on apply/files — one trackRoute for both sources.
   const src = readFileSync(INDEX_TS, 'utf-8');
   assert.match(
     src,
-    /mutationRoute\(event\.toolName, event\.input, event\.details, textChunks\(event\.content\), ctx\.cwd\)/,
+    /mutationRoute\(event\.toolName, event\.input, event\.details, ctx\.cwd\)/,
     'tool_result mutations must be classified via mutationRoute',
+  );
+  assert.match(
+    src,
+    /toolCommandRoutes\(event\.details, ctx\.cwd\)/,
+    'bash results must route their tool-command records via toolCommandRoutes',
   );
   const previewBranch = src.match(/route\.kind === "preview"[\s\S]*?return;/);
   assert.ok(previewBranch, 'a preview branch must exist and return early');
@@ -147,7 +154,7 @@ test('index.ts records ast_edit only on the real apply, not the preview (F2, v17
   assert.doesNotMatch(previewBranch[0], /write-tracker\.mjs|breadcrumb-tracker\.mjs/,
     'preview must NOT write-track or breadcrumb (deferred to the apply)');
   const anchorsBranch = src.match(/route\.kind === "read-anchors"[\s\S]*?return;/);
-  assert.ok(anchorsBranch, 'xd search dispatches must have a read-anchors branch');
+  assert.ok(anchorsBranch, 'tool-command search records must have a read-anchors branch');
   assert.match(anchorsBranch[0], /read-tracker\.mjs/,
     'read-anchors must be recorded via read-tracker');
 });
