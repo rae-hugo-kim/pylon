@@ -64,10 +64,16 @@ test('bash tool_result: nudge sits behind the commit-success guard and skips WIP
 });
 
 test('bash tool_result: nudge rides the append-only content patch', () => {
+  // The patch is built by resultPatch (shared with the mermaid warning since #160): the bash
+  // branch hands it the queued notes, and resultPatch spreads the original event.content and
+  // appends ONE text part — never replaces.
   const bash = bashBranch();
   const push = bash.search(/notes\.push\(CYCLE_BOUNDARY_NOTE\)/);
-  const patch = bash.search(/content:\s*\[\s*\.\.\.\s*\(\s*event\.content\s*\?\?\s*\[\]\s*\)\s*,\s*\{\s*type:\s*"text"\s*,\s*text:/);
-  assert.notEqual(patch, -1,
-    'the patch must spread the original event.content and append ONE text part — never replace');
+  const patch = bash.search(/return resultPatch\(event, mermaidProblems, notes\)/);
+  assert.notEqual(patch, -1, 'the bash branch must hand its notes to resultPatch');
   assert.ok(patch > push, 'the content patch must be built after the note is queued');
+  const helper = src.match(/function resultPatch\([\s\S]*?\n\}/);
+  assert.ok(helper, 'resultPatch must exist');
+  assert.match(helper[0], /content:\s*\[\s*\.\.\.\s*\(\s*event\.content\s*\?\?\s*\[\]\s*\)\s*,\s*\{\s*type:\s*"text"\s*,\s*text:/,
+    'the patch must spread the original event.content and append ONE text part — never replace');
 });

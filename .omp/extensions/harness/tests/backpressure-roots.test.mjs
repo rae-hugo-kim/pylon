@@ -150,15 +150,19 @@ test('literal cd respects logical and physical symlink traversal', { skip: skipU
   assert.equal(status(A), 'PASS');
 });
 
-test('device preview/apply invalidate B without resetting A', async (t) => {
+test('tool-command preview/apply invalidate B without resetting A', async (t) => {
+  // omp >=19.1.0: an ast_edit staged inside bash fires its own nested tool_result (preview), and
+  // the `resolve` that applies it is recorded on the bash result's details.toolCommands[] (apply).
   const { A, B } = fixture(t);
   const file = join(B, 'src', 'app.ts');
-  for (const applied of [false, true]) {
+  const events = [
+    { toolName: 'ast_edit', toolCallId: 'b:cmd:0', parentToolCallId: 'b', input: { ops: [], paths: [file] }, isError: false, details: { applied: false, files: [file] } },
+    { toolName: 'bash', toolCallId: 'b', input: { env: { CDPATH: '' }, command: 'resolve r' }, isError: false,
+      details: { toolCommands: [{ tool: 'resolve', mode: 'execute', exitCode: 0, tier: 'read', args: { reason: 'r' }, inner: { action: 'apply', reason: 'r', sourceToolName: 'ast_edit', sourceResultDetails: { applied: true, files: [file] } } }] } },
+  ];
+  for (const event of events) {
     seed(A, 'PASS'); seed(B, 'PASS');
-    await result({
-      toolName: 'write', input: { path: 'xd://ast_edit', content: JSON.stringify({ paths: [file] }) },
-      details: { xdev: { tool: 'ast_edit', mode: 'execute', inner: { applied, files: [file] } } },
-    }, ctxFor(A));
+    await result(event, ctxFor(A));
     assert.equal(status(B), 'UNKNOWN');
     assert.equal(status(A), 'PASS');
   }

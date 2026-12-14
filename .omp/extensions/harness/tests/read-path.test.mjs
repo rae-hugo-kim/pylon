@@ -274,20 +274,10 @@ test('#109 F2: write unwraps a copied [path#TAG] wrapper to the real file', () =
   assert.deepStrictEqual(editTargets('write', { file_path: '[src/foo.ts#1A2B]' }, CWD), [foo], 'path aliases unwrap too');
   // both ledger sides see the unwrapped file
   assert.deepStrictEqual(mutationCallTargets('write', { path: '[src/foo.ts]', content: 'x' }, CWD), [foo]);
-  assert.deepStrictEqual(mutationRoute('write', { path: '[src/foo.ts#1A2B]', content: 'x' }, undefined, '', CWD), { kind: 'files', files: [foo] });
+  assert.deepStrictEqual(mutationRoute('write', { path: '[src/foo.ts#1A2B]', content: 'x' }, undefined, CWD), { kind: 'files', files: [foo] });
   // a wrapped virtual target stays virtual
   assert.deepStrictEqual(editTargets('write', { path: '[local://plan.md#1A2B]' }, CWD), []);
   assert.deepStrictEqual(editTargets('write', { path: '[local://plan.md]' }, CWD), []);
-});
-
-// omp unwraps BEFORE it decides what the target is: `write [xd://recall#1A2B]` dispatched the
-// device (measured, omp 18.22.0). A wrapped ast_edit address must therefore still gate the
-// paths in its body — matched on the raw string it fell through to the URI guard and dropped them.
-test('#109 F2: a wrapped xd://ast_edit address still gates the paths in its body', () => {
-  const body = '{"ops":[],"paths":["src/unread.ts"]}';
-  for (const p of ['[xd://ast_edit#1A2B]', '[xd:/ast_edit#9f0e]', '[XD://ast_edit#1A2B]', '[xd://ast_edit]', '[xd://ast_edit#1A2B] ']) {
-    assert.deepStrictEqual(mutationCallTargets('write', { path: p, content: body }, CWD), [resolve(CWD, 'src/unread.ts')], p);
-  }
 });
 
 // Each of these was written as a LITERAL file name by omp 18.22.0 (measured) or is rejected by
@@ -559,7 +549,7 @@ test('#152-1: a write to an archive member targets the archive (measured: arc.ta
   assert.deepStrictEqual(W('notes.tar.md:x'), [resolve(CWD, 'notes.tar.md:x')], 'the extension must end at the colon');
   // the gate (tool_call) and the ledger (tool_result) see the same file
   assert.deepStrictEqual(mutationCallTargets('write', { path: 'arc.tar:member.json', content: '{}' }, CWD), [arc]);
-  assert.deepStrictEqual(mutationRoute('write', { path: 'arc.tar:member.json', content: '{}' }, undefined, '', CWD), { kind: 'files', files: [arc] });
+  assert.deepStrictEqual(mutationRoute('write', { path: 'arc.tar:member.json', content: '{}' }, undefined, CWD), { kind: 'files', files: [arc] });
   // several candidates: the longest existing FILE wins, a directory is skipped, and when none
   // exists the shortest is the archive omp would create
   const root = tree(t, ['a.zip', 'a.zip:b.zip', 'only.zip:inner.zip', 'd.zip', 'd.zip:e.zip/keep.txt']);
@@ -984,13 +974,13 @@ test('#158 AC3: mutationRoute routes an edit to the files its result names, else
   assert.deepStrictEqual(editResultFiles(undefined, CWD), []);
   assert.deepStrictEqual(editResultFiles({ path: 'local://plan.md', perFileResults: [{ path: 'xd://x', sourcePath: b }] }, CWD), [b], 'virtual paths in a result never enter the ledgers');
   assert.deepStrictEqual(editResultFiles({ diff: '…', perFileResults: [{ path: a, op: 'update' }, { path: b, diff: '', isError: true }] }, CWD), [a], 'a per-file failure in a non-error result wrote nothing (r2)');
-  assert.deepStrictEqual(mutationRoute('edit', sloppy, multi, '', CWD), { kind: 'files', files: [a, b] });
-  assert.deepStrictEqual(mutationRoute('edit', { input: '@@:open src/a.ts\n@@:find\nfoo\n@@:rep\nbar\n' }, single, '', CWD), { kind: 'files', files: [a] });
-  assert.deepStrictEqual(mutationRoute('edit', { input: '[src/a.ts#1A2B]\nMV src/b.ts\n', path: 'src/a.ts', paths: ['src/a.ts'] }, moved, '', CWD), { kind: 'files', files: [a, b] }, 'the hashline rename tracks source and destination');
+  assert.deepStrictEqual(mutationRoute('edit', sloppy, multi, CWD), { kind: 'files', files: [a, b] });
+  assert.deepStrictEqual(mutationRoute('edit', { input: '@@:open src/a.ts\n@@:find\nfoo\n@@:rep\nbar\n' }, single, CWD), { kind: 'files', files: [a] });
+  assert.deepStrictEqual(mutationRoute('edit', { input: '[src/a.ts#1A2B]\nMV src/b.ts\n', path: 'src/a.ts', paths: ['src/a.ts'] }, moved, CWD), { kind: 'files', files: [a, b] }, 'the hashline rename tracks source and destination');
   // the result wins over the input when they disagree (omp resolved the path; the gate's mirror is a fallback)
-  assert.deepStrictEqual(mutationRoute('edit', { input: '@@:open src/other.ts\n@@:find\nfoo\n@@:rep\nbar\n' }, single, '', CWD), { kind: 'files', files: [a] });
+  assert.deepStrictEqual(mutationRoute('edit', { input: '@@:open src/other.ts\n@@:find\nfoo\n@@:rep\nbar\n' }, single, CWD), { kind: 'files', files: [a] });
   // no details at all: the authored input is the only source (older hosts)
-  assert.deepStrictEqual(mutationRoute('edit', sloppy, undefined, '', CWD), { kind: 'files', files: [a, b] });
+  assert.deepStrictEqual(mutationRoute('edit', sloppy, undefined, CWD), { kind: 'files', files: [a, b] });
   // `write` keeps its own routing: a plain write has no path in details, the input names it
-  assert.deepStrictEqual(mutationRoute('write', { path: 'src/a.ts', content: 'x' }, { path: b }, '', CWD), { kind: 'files', files: [a] });
+  assert.deepStrictEqual(mutationRoute('write', { path: 'src/a.ts', content: 'x' }, { path: b }, CWD), { kind: 'files', files: [a] });
 });
