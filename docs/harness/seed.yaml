@@ -1,5 +1,6 @@
 name: tool-command-dispatch-160
-status: approved
+status: done
+completed: 2026-12-14
 version: 1
 task_id: "20261214-094310-7c2a"
 # gh-loop worker Stage 2에 따라 이슈 #160 본문(배경, 근거, 범위 1~5, AC 4개, 비범위)을 명세로 삼습니다.
