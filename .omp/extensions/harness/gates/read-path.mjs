@@ -355,6 +355,35 @@ export function astEditResultFiles(details, cwd) {
 	return normalizedFileList(details?.files, cwd);
 }
 
+/** Files an `edit` result says it changed, as omp resolved them — absolute, in sloppy and
+ *  hashline mode alike (measured 2026-12-12, omp 19.5.1, #158). A single-file call carries
+ *  `{ diff, firstChangedLine, op, path, oldText, newText }`; a multi-file one
+ *  `{ diff, firstChangedLine, perFileResults: [{ path, diff, firstChangedLine, op, oldText,
+ *  newText }] }`. A rename (`MV`) names the DESTINATION in `path` (and `move`) and the source
+ *  in `sourcePath` (measured: `{ op: "update", move: <dest>, sourcePath: <src>, path: <dest> }`
+ *  — upstream `toPerFileResult`, `path = moveTo ?? path`), so both are files the call changed.
+ *  A failed edit (`isError`) carries `{ diff, errorKind }` and index.ts never routes it here.
+ *  [] when nothing is named, so the caller falls back to the authored input. */
+export function editResultFiles(details, cwd) {
+	if (!details || typeof details !== "object") return [];
+	const out = new Set();
+	const add = (entry) => {
+		for (const p of [entry.sourcePath, entry.path]) {
+			const t = localFileTarget(p, cwd);
+			if (t) out.add(t);
+		}
+	};
+	add(details);
+	if (Array.isArray(details.perFileResults)) {
+		for (const r of details.perFileResults) {
+			// A grouped run can return a non-error result whose per-file entry failed
+			// (`{ path, diff: "", isError: true }` — v19.5.1 grouped runner): nothing was written there.
+			if (r && typeof r === "object" && r.isError !== true) add(r);
+		}
+	}
+	return [...out];
+}
+
 /** v17 xd:// device dispatch envelope on a `write` tool_result's details:
  *  `{ tool, mode, inner }` (tools/resolve.ts writeDeviceDispatch verifies the
  *  same shape). null unless the envelope matches — a plain file write has no
@@ -396,6 +425,117 @@ function headerPaths(text) {
 		const header = SEARCH_ANCHOR_HEADER.exec(line);
 		if (header) paths.push(header[1]);
 	}
+	return paths;
+}
+
+/** Rust's `char::is_whitespace` — what pi-edit trims (`str::trim`): U+0085 is whitespace
+ *  there and not in JavaScript, U+FEFF the other way round. One class for the trailing trim
+ *  of `editTarget`, the header trim of `sloppyOpenPaths` and its `all`-flag test. The trim
+ *  is an index walk, not a regex: an unanchored `WS+$` alternative re-scanned every run of
+ *  whitespace inside a header line, O(k²) in its length (review r4: a 100 KB header 4 s). */
+const RUST_WHITESPACE = /[\t-\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/;
+function rustTrim(s) {
+	let start = 0;
+	let end = s.length;
+	while (start < end && RUST_WHITESPACE.test(s[start])) start++;
+	while (end > start && RUST_WHITESPACE.test(s[end - 1])) end--;
+	return start === 0 && end === s.length ? s : s.slice(start, end);
+}
+
+/** The form of an `edit` payload, as the tool decides it from the first non-blank line: a
+ *  sloppy section list (`@@:open` / `@@:begin`), an update patch (`*** Begin Patch` or a
+ *  bare `*** Update File:`), else hashline. The sloppy tool refuses a hashline payload and
+ *  the hashline tool refuses a sloppy or patch one WITHOUT a `[path#TAG]` header — but it
+ *  accepts leading text before its first header (`*** Begin Patch\n[a#TAG]…`, `note\n[a#TAG]…`
+ *  and even a sloppy section with a hashline header in its body all stage `a` on the native
+ *  inspector), so hashline headers are read whatever the form, and the sloppy / patch readers
+ *  run for their own form only. A blank line before the form marker is a line of Rust
+ *  whitespace (NBSP, U+0085, U+3000, VT, FF, U+2028, a stray CR — measured: each is skipped,
+ *  a BOM line is not); the reader is chosen by form, not by the session's mode the gate
+ *  cannot see. The blank-line prefix is linear: its inner class excludes `\n`, so each
+ *  iteration consumes exactly one line — with `\n` inside the class a payload of N blank lines
+ *  that then fails the marker backtracked ~2^N ways (review r3: 26 lines 0.5 s, 30 lines 50 s). */
+const RUST_WHITESPACE_IN_LINE = /[\t\u000B-\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/;
+const BLANK_LINES = `(?:${RUST_WHITESPACE_IN_LINE.source}*\\n)*`;
+const SLOPPY_FORM = new RegExp(`^${BLANK_LINES}@@:(?:begin(?=\\r?\\n|$)|open(?= |\\r?\\n|$))`);
+const PATCH_FORM = new RegExp(`^${BLANK_LINES}\\*{3} (?:Begin Patch(?=\\r?\\n|$)|Update File: )`);
+
+/** Paths of the `@@:open <path>` file headers of a sloppy edit payload — the default
+ *  `edit.mode` since omp 19.5.0, whose `edit` call carries only `input` (no `path`/`paths`;
+ *  measured 2026-12-12 on 19.5.1, #158). Mirrors the native header parser (v19.5.1
+ *  crates/edit/src/modes/sloppy/parse.rs; cross-checked line by line against the native
+ *  inspector `editInspect("sloppy", …)` and against the tool, see tests):
+ *    - a header is a line that starts at column zero with `@@:open` and ONE SPACE; the path is
+ *      the rest, trimmed as Rust trims (`@@:open   c.txt  ` edits c.txt; `@@:open \u0085c.txt`
+ *      edits c.txt; `@@:open \uFEFFc.txt` edits the file named `\uFEFFc.txt`); `@@:open\td.txt`
+ *      and an indented or upper-case header are "Missing file target". An escaped row
+ *      `\@@:open …` is body text.
+ *    - a path that starts with `"` is a JSON string literal (`@@:open "d.txt"` edits d.txt);
+ *      one whose last Rust-whitespace-separated word is `all` (any case) is refused ("does
+ *      not take an all flag") — no file; `x\uFEFFall` is a file.
+ *    - the scan stops at an exact `@@:end` line (`@@:end ` with a trailing space is not one):
+ *      text after it is refused ("Unexpected text after the end of the patch"). A
+ *      `*** Update File:` or `*** End Patch` row inside a section is body text.
+ *  Lines are split on `\n` alone, as in `headerPaths`: a `\r`-terminated line still parses
+ *  (CRLF), U+2028 inside a row does not start one (#152 item 5). The path is then resolved as
+ *  pi-edit resolves every authored path (`editTarget`): `@@:open [a.txt#1A2B]` edited a.txt,
+ *  `@@:open file:///tmp/x` opened /tmp/x, `@@:open local://plan.md` opened nothing even with a
+ *  `local:/plan.md` on disk (all measured with the tool). */
+const SLOPPY_OPEN = "@@:open ";
+const SLOPPY_END = /^@@:end\r?$/;
+const SLOPPY_ALL_FLAG = new RegExp(`(?:^|${RUST_WHITESPACE.source})all$`, "i");
+function sloppyOpenPaths(text) {
+	const paths = [];
+	for (const line of text.split("\n")) {
+		if (SLOPPY_END.test(line)) break;
+		if (!line.startsWith(SLOPPY_OPEN)) continue;
+		const raw = rustTrim(line.slice(SLOPPY_OPEN.length));
+		if (raw.length === 0 || SLOPPY_ALL_FLAG.test(raw)) continue;
+		if (raw[0] !== '"') {
+			paths.push(raw);
+			continue;
+		}
+		let quoted;
+		try { quoted = JSON.parse(raw); } catch { continue; }
+		if (typeof quoted === "string" && quoted.length > 0) paths.push(quoted);
+	}
+	return paths;
+}
+
+/** Paths of the `*** Update File: <path>` sections of an update patch — the second form
+ *  the sloppy tool applies (v19.5.1 `SloppyEngine::stage` tries `update_patch::parse`
+ *  first; measured with the tool: `*** Begin Patch` + one or two `*** Update File:` sections
+ *  + `*** End Patch` edited unread files, and so did a bare `*** Update File:` payload that
+ *  ends in `*** End Patch`). The header is exact — column zero, `*** Update File:` in that
+ *  case and spacing, one space, then the path as written up to the line end: the tool keeps
+ *  the string verbatim and refuses one with whitespace at either end, a quoted one is a file
+ *  named with the quotes, and `x all` is a file (all on the native inspector). `*** Add
+ *  File:`, `*** Delete File:` and `*** Move to:` are refused in sloppy mode ("Sloppy patches
+ *  cannot move files"); text after `*** End Patch` is refused. Over-reading a header the
+ *  tool refuses only gates a file it would not write. */
+const UPDATE_FILE = "*** Update File: ";
+const PATCH_END = "*** End Patch";
+function updateFilePaths(text) {
+	const paths = [];
+	for (let line of text.split("\n")) {
+		if (line.endsWith("\r")) line = line.slice(0, -1);
+		if (line === PATCH_END) break;
+		if (line.startsWith(UPDATE_FILE) && line.length > UPDATE_FILE.length) paths.push(line.slice(UPDATE_FILE.length));
+	}
+	return paths;
+}
+
+/** The file paths an `edit` payload names (#158): the hashline `[path#TAG]` headers anywhere
+ *  in it (the hashline tool takes them behind leading text), plus the `@@:open` headers of a
+ *  sloppy section list or the `*** Update File:` headers of an update patch, by form. A path
+ *  read from a row the tool treats as body text gates a file the call does not change —
+ *  fail-closed. Exported for the native-inspector oracle test. */
+export function editInputPaths(text) {
+	const paths = headerPaths(text);
+	// loops, not `push(...)`: a spread over a payload of 10^5+ headers exceeds the engine's
+	// argument limit (RangeError), and the tool_call adapter fails OPEN on an exception (r4)
+	const more = SLOPPY_FORM.test(text) ? sloppyOpenPaths(text) : PATCH_FORM.test(text) ? updateFilePaths(text) : [];
+	for (const p of more) paths.push(p);
 	return paths;
 }
 
@@ -619,7 +759,7 @@ function percentDecode(value) {
  *      of slashes only is the cwd. A path that expands to nothing names no file.
  *  Taken as the literal string, a direct path `[src/foo.ts#1A2B]` named a file that does
  *  not exist and an unread `src/foo.ts` was edited (#152 item 4). */
-const RUST_WHITESPACE = /[\t-\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/;
+// RUST_WHITESPACE: the Rust `is_whitespace` class, defined with the sloppy header reader above.
 function editTarget(path, cwd) {
 	if (typeof path !== "string") return null;
 	let end = path.length;
@@ -640,9 +780,10 @@ function editTarget(path, cwd) {
 }
 
 /** Absolute file targets a mutating tool call touches (plain file tools).
- *  Lives here (not index.ts) so the URI-scheme guard is test-fixed. The
- *  hashline-header fallback reuses SEARCH_ANCHOR_HEADER — same `[path#TAG]`
- *  grammar as search anchors. */
+ *  Lives here (not index.ts) so the URI-scheme guard is test-fixed. The payload
+ *  fallback reads the headers of the payload's form (`editInputPaths`, #158): hashline
+ *  `[path#TAG]` (SEARCH_ANCHOR_HEADER — same grammar as search anchors), sloppy
+ *  `@@:open <path>`, or update-patch `*** Update File: <path>`. */
 export function editTargets(toolName, input, cwd) {
 	if (!input) return [];
 	if (toolName === "write") {
@@ -662,12 +803,15 @@ export function editTargets(toolName, input, cwd) {
 		if (Array.isArray(input.paths)) {
 			for (const p of input.paths) add(p);
 		}
-		// ...and hashline patch headers `[path#TAG]` as a fallback for hosts that
-		// don't expose parsed targets. Note an `MV DEST` op row names its
-		// destination outside any header; only a host-provided input.paths that
-		// carries the DEST tracks it — the header fallback sees the source file only.
+		// ...and the file headers of the payload itself, as a fallback for hosts that don't
+		// expose parsed targets: hashline `[path#TAG]` headers (note an `MV DEST` op row names
+		// its destination outside any header; only a host-provided input.paths that carries
+		// the DEST tracks it — the header fallback sees the source file only), and the headers
+		// of the two forms the sloppy tool applies — `@@:open <path>` sections and
+		// `*** Update File: <path>` patches — which are the ONLY place a sloppy call (omp
+		// >=19.5.0 default) names its files: it has no `path`/`paths` at all (#158).
 		if (typeof input.input === "string") {
-			for (const p of headerPaths(input.input)) add(p);
+			for (const p of editInputPaths(input.input)) add(p);
 		}
 		return [...targets];
 	}
@@ -714,7 +858,9 @@ export function mutationCallTargets(toolName, input, cwd) {
  *    apply        — the REAL write (xd resolve-apply / ast_edit direct apply)
  *    preview      — staged ast_edit preview: backpressure-invalidate only
  *    device       — other xd devices: touch no local files
- *    files        — plain file write/edit targets */
+ *    files        — plain file write/edit targets: for `edit`, the files the RESULT names
+ *                   (`editResultFiles` — omp reports what it wrote, resolved) when it names
+ *                   any, else the authored input (#158) */
 export function mutationRoute(toolName, input, details, text, cwd) {
 	if (toolName === "write") {
 		const xdev = xdevEnvelope(details);
@@ -737,6 +883,10 @@ export function mutationRoute(toolName, input, details, text, cwd) {
 			}
 			return { kind: "device" };
 		}
+	}
+	if (toolName === "edit") {
+		const reported = editResultFiles(details, cwd);
+		if (reported.length) return { kind: "files", files: reported };
 	}
 	return { kind: "files", files: editTargets(toolName, input, cwd) };
 }

@@ -1,66 +1,64 @@
-name: cross-repo-time-cd-149
+name: sloppy-edit-gate-158
 status: done
-completed: 2026-11-24
-version: 2
-task_id: "20261121-144622-149a"
-# gh-loop worker Stage 2에 따라 이슈 #149 본문(실측 표, 범위 1~4, AC 4개, 범위 밖)을 명세로 삼습니다.
-# 이슈 본문이 사용자 승인 명세이므로 처음부터 approved로 씁니다. 직전 완료 seed(read-path-mutation-targets-152)는 git 이력에 보존합니다.
-# v1(로컬 커밋 6f1afa9, 푸시하지 않음)은 "실행됐는지 확신할 수 없는 cd는 두 디렉터리를 모두 판정한다"는 AC5를 더했습니다.
-# 그 후보 모델은 리뷰 4라운드(r1 PASS WITH NOTES, r2~r4 FAIL)에서 매번 새 회귀를 냈고, 사용자 결정 B
-# (2026-11-24, session-decision nonce 1795430663-26709)로 범위를 이슈 원문으로 줄였습니다. v2는 새 main(f660c3c) 위에서 다시 씁니다.
+completed: 2026-12-12
+version: 1
+task_id: "20261212-094800-158a"
+# gh-loop worker Stage 2에 따라 이슈 #158 본문(근거·증상·범위 1~5, AC 4개, 비범위)을 명세로 삼습니다.
+# 이슈 본문이 사용자 승인 명세이므로 처음부터 approved로 씁니다. 직전 완료 seed(cross-repo-time-cd-149)는 git 이력에 보존합니다.
+# 출처는 docs/handoff/handoff_2026-12-12_omp-19-5-1-friction-audit.md §1 C1(사이클 ①)입니다.
 goal: >
-  #149: cross-repo 가드(#15 ②)가 `time cd <다른 리포> && git commit`을 차단하게 하고,
-  CDPATH가 걸린 상대 cd의 판정을 실측으로 정해 테스트와 통합 계약에 고정합니다.
-  이슈 표의 거짓 차단 두 형태는 그대로 두고, 실행되지 않은 cd가 만드는 역방향 우회는 실측해 계약 잔존면에 적습니다.
+  #158: omp 19.5.0이 기본 edit 모드를 sloppy로 바꾼 뒤 `edit` 호출이 read-before-edit 게이트와 쓰기 추적을 통째로
+  지나치는 것을 막습니다 — `editTargets`가 sloppy 페이로드의 `@@:open <path>` 헤더를 읽고, `tool_result`는 결과가
+  이름 짓는 파일을 우선 근거로 쓰며, 임시 완화로 `.omp/config.yml`에 `edit.mode: hashline`을 둡니다.
 constraints:
-  - "판정 불가는 fail-closed로 두는 #15의 원칙을 유지합니다. 이전에 차단되던 형태를 통과시키면 안 됩니다 — 커밋·푸시(②)와 파일 변경(①) 양쪽 모두."
-  - "가드가 추적하는 cwd와 ① 레일의 귀속 규칙은 바꾸지 않습니다. `time` 뒤 cwd 이동과 CDPATH 상대 cd는 '이후 커밋·푸시는 판정 불가'만 더합니다(사용자 결정 B)."
-  - "셸의 실제 동작은 추측하지 않고 bash 실측(픽스처 리포에서 커밋이 어디에 떨어지는지)으로 확인합니다."
-  - "`commitTargetDir`·`verificationCwd`의 공개 시그니처와 #111이 정한 동작(선행 리터럴 cd 1회 추적)은 유지합니다."
-  - "같은 배치의 다른 워커가 `harness-harness_integration_contract.md`·`docs/harness/audit.jsonl`·`CHANGELOG.md`를 함께 고치므로 이 이슈가 다루는 줄만 고칩니다(계약: cross-repo 가드 설명 한 구절, cross-repo 잔존면 한 구절과 새 항목 하나, HEAD 스냅샷 잔존면의 해당 구절; CHANGELOG `[Unreleased]` 한 항목)."
-  - "계약 문구에 아직 없는 후속 이슈 번호를 적지 않습니다(후속 이슈는 #149가 닫힌 뒤 코디네이터가 만듭니다)."
+  - "sloppy 문법은 추측하지 않고 19.5.1의 `omp render-system --tool edit`와 바이너리에 든 업스트림 소스(`packages/utils/src/edit-input-paths.ts`), 그리고 캡처 확장을 실은 `omp -p` 실측으로 정합니다."
+  - "경로 해석은 기존 `editTarget`의 pi-edit 규칙을 그대로 거칩니다 — 새 해석 규칙을 만들지 않습니다."
+  - "hashline(`[path#TAG]`) 파싱과 `write` 라우팅은 바꾸지 않습니다. 이전에 차단되던 형태를 통과시키지 않습니다."
+  - "결과 `details`가 파일을 이름 짓는지 여러 파일 호출로 실측하고, 이름 짓는다면 `tool_result`에서 입력 파싱보다 우선합니다."
+  - "`.omp/config.yml`의 `edit.mode: hashline`은 새 세션에서만 확실히 적용되므로 AC1·AC3 실측은 `omp -p` 새 세션으로 하고, 어떤 세션·모드로 쟀는지 PR에 적습니다."
+  - "bash 도구 명령(`ast_edit`·`resolve`) 경로(#160), 내부 URL 스킴 allowlist(#150), 다른 edit 모드의 전수 조사는 건드리지 않습니다."
   - "버전 범프·태그·머지·force-push는 하지 않습니다."
 acceptance_criteria:
   - id: AC1
-    title: "`time cd <다른 하네스 리포> && git commit -m x`가 BLOCK됩니다(RED→GREEN 회귀 테스트, `tests/cross-repo.test.mjs`)."
+    title: "`edit.mode: hashline`이 `.omp/config.yml`에 있고, 새 세션에서 읽지 않은 파일의 `edit`이 `HARNESS BLOCK: You must read …`로 막힙니다."
   - id: AC2
-    title: "이슈 실측 표의 나머지 다섯 형태의 판정이 테스트로 고정되고, 거짓 차단 두 형태는 그대로 둡니다(근거는 PR과 계약 문서에 적습니다)."
+    title: "`mutationCallTargets('edit', { input: '@@:open src/a.ts\\n…\\n@@:open src/b.ts\\n…' }, cwd)`가 두 파일을 돌려줍니다."
   - id: AC3
-    title: "`CDPATH`가 걸린 상대 `cd`의 실측 결과와 판정(fail-closed)이 계약 문서에 적히고, 판정이 테스트로 고정됩니다."
+    title: "`edit.mode: sloppy` 세션에서 읽지 않은 파일의 `@@:open` 편집이 `HARNESS BLOCK`으로 막히고, 읽은 뒤의 편집은 `session-log.jsonl`에 `kind: \"edit\"`로 기록되며 backpressure PASS가 무효화됩니다."
   - id: AC4
-    title: "`node --test .omp/extensions/harness/tests/*.test.mjs` 전 항목과 `node scripts/docs-drift`가 통과합니다."
+    title: "`node --test .omp/extensions/harness/tests/read-path.test.mjs`가 통과합니다."
 out_of_scope:
-  - "임의 셸 구문의 완전한 해석(서브셸·함수·`eval`) — 이슈 본문의 범위 밖입니다."
-  - "#111의 범위(CoW 워크트리 상태 격리, `commitTargetDir` 정합화)."
-  - "실행되지 않은 `cd`의 역방향 우회(bash 도구 `cwd`가 다른 리포일 때 `cd <세션 리포> | cat; git commit` 등)를 닫는 것 — 실측해 계약 잔존면에 적고 후속 이슈로 넘깁니다(사용자 결정 B). v1의 후보 모델(AC5)이 이것이었습니다."
-  - "`time cd` 뒤와 CDPATH 상대 `cd` 뒤의 ① 레일 귀속을 고치는 것 — 이전과 같은 귀속(떠난 디렉터리 / `<cwd>/<dir>`)을 유지하고 잔존면으로 적습니다."
-  - "거짓 차단을 줄이는 것(`time cd <세션 리포 안>`, `\\time`·`command time`, 빈 `CDPATH=`, `unset CDPATH`)."
+  - "bash 도구 명령(`ast_edit`·`resolve`) 경로 — #160."
+  - "내부 URL 스킴 allowlist(`help`·`git`·`session`) — #150."
+  - "`apply_patch`·`patch`·`replace`·`magic` 모드의 입력 형태 전수 조사(같은 우회가 보이면 이슈로 보고)."
+  - "임시 완화(`edit.mode: hashline`)를 뗄지의 결정 — Stage 5 결정 게이트에서 묻습니다(범위 5)."
 assumptions:
-  - "시작 HEAD는 main f660c3c(PR #154 머지 뒤)이고 `gates/git-commit-detect.mjs`·`gates/cross-repo.mjs`는 ea9a9c3 이후 변경이 없습니다."
-  - "실측 셸은 GNU bash 5.2.21(WSL)입니다. omp bash 도구의 셸도 bash 문법을 따른다고 봅니다."
+  - "시작 HEAD는 main ce2f498(마찰 감사 보고서 착지 뒤)입니다."
+  - "실측 호스트는 omp 19.5.1(WSL2)이고, 이 워커 세션은 `--config` 오버레이로 `task.maxRecursionDepth=2`로 떴습니다."
+  - "프로젝트 `.omp/config.yml`의 `edit.mode` 변경은 실행 중인 세션의 다음 `edit` 호출에도 반영됐습니다(19.5.1 관측) — 그래도 AC1·AC3는 새 세션으로 잽니다."
 risks:
-  - "`time` 뒤 cwd 이동과 CDPATH 상대 `cd`는 대상을 따라가지 않으므로, 실제로는 세션 리포에 떨어지는 커밋도 차단됩니다(거짓 차단 — 안전한 방향)."
-  - "omp 프로세스가 `CDPATH`를 export한 채 뜨면 `cd sub && git commit`이 판정 불가로 차단됩니다 — `cd ./sub`로 쓰거나 호출 env에 `CDPATH: ''`를 넘겨야 합니다."
-  - "역방향 우회와 ① 레일의 `time cd`·CDPATH 귀속은 닫히지 않은 채 남습니다(계약 잔존면에 실측과 함께 기록)."
-  - "이 세션에 로드된 확장은 옛 코드입니다 — 실제 가드 동작은 핸들러·단위 테스트와 실측 스크립트로 검증하고, 새 세션부터 적용됩니다."
+  - "sloppy 헤더 미러는 버전 결합입니다: 업스트림이 헤더 문법(`@@:open` 뒤 공백·`all` 플래그·`@@:end`)을 바꾸면 `tool_call` 쪽은 과소 추적(게이트 우회)이 될 수 있고, `tool_result` 쪽은 결과 `details`가 경로를 계속 싣는 한 유지됩니다."
+  - "게이트는 도구가 거부할 헤더(`note\\n@@:open …`)도 대상으로 읽습니다 — 과잉 추적(거짓 차단)이지 우회는 아닙니다."
+  - "이 세션에 로드된 확장은 옛 코드입니다 — 실제 게이트 동작은 단위 테스트와 `omp -p` 새 세션 실측으로 검증했고, 다른 세션은 재시작해야 적용됩니다."
+  - "`.omp/harness-state/read-log.txt`는 세션을 넘어 지속되므로 실측은 한 번도 읽지 않은 새 파일명으로 해야 합니다(같은 파일 재사용 시 거짓 통과로 보임 — 실측)."
 references:
-  - path: https://github.com/rae-hugo-kim/pylon/issues/149
-    reason: 명세(실측 표·범위·AC·범위 밖)와 결정 댓글 두 건(nonce 1795275983-9189, 1795430663-26709)
-  - path: https://github.com/rae-hugo-kim/pylon/pull/148#issuecomment-6998750778
-    reason: 출처 — PR #148 교차검증 (E) 항목과 "단일 cwd 모델" 항목
-  - path: .omp/extensions/harness/gates/git-commit-detect.mjs
-    reason: timedProgram·cdpathSearches·scanWriteTargets의 doubt·scanGitCall·shellWriteTargets
-  - path: .omp/extensions/harness/gates/cross-repo.mjs
-    reason: crossRepoBashVerdict — 판정 로직은 그대로, 주석과 fail-closed 안내 문구
-  - path: .omp/extensions/harness/tests/cross-repo.test.mjs
-    reason: AC1·AC2·AC3 회귀 테스트
-  - path: .omp/extensions/harness/tests/git-commit-detect.test.mjs
-    reason: commitTargetDir가 두 형태에서 null을 돌려주는지
+  - path: https://github.com/rae-hugo-kim/pylon/issues/158
+    reason: 명세(근거·증상·범위 1~5·AC·비범위)와 dispatch 댓글(모델 anthropic/claude-fable-5-1:xhigh)
+  - path: docs/handoff/handoff_2026-12-12_omp-19-5-1-friction-audit.md
+    reason: 출처 — §1 C1, §7 사이클 ①
+  - path: .omp/extensions/harness/gates/read-path.mjs
+    reason: sloppyOpenPaths·editTargets·editResultFiles·mutationRoute
+  - path: .omp/extensions/harness/index.ts
+    reason: tool_result의 mutationRoute 호출부 주석(결과 우선)
+  - path: .omp/extensions/harness/tests/read-path.test.mjs
+    reason: "#158 AC2·AC3 회귀 테스트"
+  - path: .omp/config.yml
+    reason: 임시 완화 edit.mode hashline
   - path: .omp/rules/harness-harness_integration_contract.md
-    reason: cross-repo 가드 설명(20행), cross-repo 잔존면(44행)과 #149 항목(45행), HEAD 스냅샷 잔존면(116행)
+    reason: §1 원장 정규화 — sloppy 페이로드 불릿
 estimate:
   risk: high
-  files: 6
+  files: 5
   depth: high
-  model: anthropic/claude-fable-5-2
-  effort: high
+  model: anthropic/claude-fable-5-1
+  effort: xhigh

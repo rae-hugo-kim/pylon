@@ -689,6 +689,9 @@ export default function harness(pi: HarnessExtensionApi): void {
 				// classifies them BEFORE plain file targets — structurally fixing the ordering that
 				// let device writes fall into the generic branch and track only the bogus device
 				// path (live-reproduced on omp 17.0.1, 2026-07-16; contract tests: xdev-dispatch).
+				// For `edit` the files the RESULT names (details.path / perFileResults[].path) come
+				// before the authored input: a sloppy payload (omp >=19.5.0 default) carries its
+				// files only in `@@:open` headers (#158).
 				const route = mutationRoute(event.toolName, event.input, event.details, textChunks(event.content), ctx.cwd);
 				// xd grep/ast_grep results mint [path#TAG] edit anchors exactly like the top-level
 				// grep tool — record them as read or context-gate false-blocks an anchored edit.
