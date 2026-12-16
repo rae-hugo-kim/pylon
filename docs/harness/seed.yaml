@@ -1,5 +1,6 @@
 name: friction-audit-baseline-162
-status: approved
+status: done
+completed: 2026-12-16
 version: 3
 task_id: "20261216-045524-141b"
 # gh-loop worker Stage 2에 따라 이슈 #162 본문(배경, 근거, 범위 1~4, AC 5개, 비범위)과 범위 보충 댓글
