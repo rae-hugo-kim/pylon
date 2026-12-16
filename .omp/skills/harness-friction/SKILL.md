@@ -40,8 +40,8 @@ node .omp/skills/harness-friction/scripts/friction.mjs range
 ```bash
 OUT=$(mktemp -d)
 node .omp/skills/harness-friction/scripts/friction.mjs releases --out "$OUT/releases.json"
-# 구간 18.22.0 → 19.5.1: 릴리스 23개 / 읽은 수 23개 -> …/releases.json
-# 큐레이션 불릿 2474개: v18.22.1 113 · v18.22.2 71 · … · v19.5.1 66
+# 구간 19.4.11 → 19.5.1: 릴리스 2개 / 읽은 수 2개 -> …/releases.json
+# 큐레이션 불릿 139개: v19.5.0 73 · v19.5.1 66
 ```
 
 `gh release list -R can1357/oh-my-pi`에서 기준 초과·대상 이하의 정식 릴리스(초안·프리릴리스 제외)를 고르고 `gh release view`로 본문을 전부 받습니다. 하나라도 못 받으면 실패하고 못 받은 태그를 알립니다. 첫 줄의 두 수와 둘째 줄의 큐레이션 불릿 합을 보고서 머리말에 그대로 옮깁니다. 불릿 수는 릴리스 본문에서 `What's Changed` 제목 앞까지의 `- ` 줄을 센 값이고, `releases.json`에도 릴리스마다 `bullets`, 합은 `bullets_total`로 실립니다.
@@ -107,6 +107,6 @@ node --test .omp/extensions/harness/tests/harness-friction.test.mjs
 
 - 릴리스 노트에 적히지 않은 변경은 잡지 못합니다. 렌더된 시스템 프롬프트 diff나 `harness-check --smoke` 같은 실행 기반 대조는 이 스킬 밖입니다(#31).
 - 생존 검사는 카탈로그 존재만 봅니다. 로그인·쿼터·요청 거부는 실제 호출에서야 드러나므로 `rule://harness-adversarial_review`의 디스패치 전 프로브가 따로 필요합니다.
-- 서비스 티어 접미는 omp가 `--model`·`/model`·`/switch`·`^` 멘션의 셀렉터에서만 적용합니다. 에이전트 `model:` 값이나 `modelRoles` 대상에 붙은 티어는 omp가 "Invalid thinking level" 경고와 함께 버리고 앞의 모델로 실행하므로(omp 19.6.0 소스 `parseModelPatternInPool`), 생존 검사는 그 모델을 해석된 것으로 보고 티어가 적용되지 않는다는 사실은 알리지 않습니다. omp는 다른 무효 접미(`:turbo`)도 같은 방식으로 버리지만, 스크립트는 문서화된 접미만 벗기므로 그런 참조는 `model-missing`으로 냅니다.
+- 서비스 티어 접미는 omp가 `--model`·`/model`·`/switch`·`^` 멘션의 셀렉터에서만 적용합니다. 에이전트 `model:` 값이나 `modelRoles` 대상에 붙은 티어는 omp가 "Invalid thinking level" 경고와 함께 버리고(함께 적힌 thinking 레벨도 버립니다) 앞의 모델로 실행하므로(omp 19.6.0 소스 `parseModelPatternInPool`), 생존 검사는 그 모델을 해석된 것으로 보고 티어와 레벨이 적용되지 않는다는 사실은 알리지 않습니다. omp는 다른 무효 접미(`:turbo`)도 같은 방식으로 버리지만, 스크립트는 문서화된 접미만 벗기므로 그런 참조는 `model-missing`으로 냅니다.
 - 규칙 본문의 모델 id는 백틱으로 감싼 `provider/model` 형태만 봅니다. 산문 속 모델 이름("Argon", "opus")은 사람이 읽어야 합니다.
 - 판정은 사람(에이전트)의 읽기에 기대므로 재현율은 읽은 사람의 축 이해에 달려 있습니다 — `references/harness-surface.md`가 그 축을 고정합니다.

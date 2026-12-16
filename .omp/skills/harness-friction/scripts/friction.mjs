@@ -219,13 +219,18 @@ const isRoleRef = (ref) => ref.startsWith('@');
 // one thinking level and one speed — the service tier, 19.4.2+ — in either order
 // (`opus:high:fast`). omp applies a speed on `--model`, `/model`, `/switch` and `^` mention
 // selectors only; on an agent `model:` value or a `modelRoles` target its pattern parser drops
-// the suffix with an "Invalid thinking level" warning and resolves the model in front of it
-// (`parseModelPatternInPool` in config/model-resolver.ts). The pinned model survives either way,
-// so the suffix comes off here wherever it is written. Anything else after a colon is taken as
-// part of the catalog id (`local/llama3.2:3b`) and is kept.
+// the speed, and a thinking level written beside it, with an "Invalid thinking level" warning
+// and resolves the model in front of them (`parseModelPatternInPool` in
+// config/model-resolver.ts). The pinned model survives either way, so the suffix comes off here
+// wherever it is written. Anything else after a colon is taken as part of the catalog id
+// (`local/llama3.2:3b`) and is kept; so are two speeds or two levels (`x:fast:std`), which are no
+// selector — nothing comes off, and a finding quotes the reference as it was written.
 const THINKING_SUFFIX = 'off|minimal|low|medium|high|xhigh|max|persistent|auto|inherit';
 const SPEED_SUFFIX = 'fast|ultrafast|slow|std';
-const SELECTOR_SUFFIX = new RegExp(`(?::(?:${THINKING_SUFFIX})(?::(?:${SPEED_SUFFIX}))?|:(?:${SPEED_SUFFIX})(?::(?:${THINKING_SUFFIX}))?)$`);
+const SELECTOR_SUFFIX = new RegExp(
+  `(?<!:(?:${THINKING_SUFFIX}|${SPEED_SUFFIX}))`
+  + `(?::(?:${THINKING_SUFFIX})(?::(?:${SPEED_SUFFIX}))?|:(?:${SPEED_SUFFIX})(?::(?:${THINKING_SUFFIX}))?)$`,
+);
 const stripLevel = (ref) => ref.replace(SELECTOR_SUFFIX, '');
 
 // Provider ids omp ships or has shipped: every id in the `omp://providers.md` tables (read on omp

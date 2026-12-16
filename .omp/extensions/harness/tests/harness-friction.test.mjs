@@ -234,6 +234,7 @@ test('models: a selector suffix on an agent model or a role target comes off —
   suffixes.forEach((suffix, i) => put(root, `.omp/agents/a${i}.md`, agentMd(`a${i}`, `"openai-codex/gpt-6-astra:${suffix}"`)));
   put(root, '.omp/agents/tagged.md', agentMd('tagged', '"local/llama3.2:3b:fast"'));
   put(root, '.omp/agents/turbo.md', agentMd('turbo', '"openai-codex/gpt-6-astra:turbo"'));
+  put(root, '.omp/agents/twice.md', agentMd('twice', '"openai-codex/gpt-6-astra:fast:std"'));
   const tierCatalog = { models: [...catalog.models, { provider: 'local', kind: 'chat', id: 'llama3.2:3b', selector: 'local/llama3.2:3b' }] };
   const result = friction.checkModelRefs({ repoRoot: root, modelsJson: tierCatalog, rolesJson: { advisor: 'openai-codex/gpt-6-astra:xhigh:fast' }, releases: [] });
 
@@ -243,7 +244,9 @@ test('models: a selector suffix on an agent model or a role target comes off —
   assert.deepEqual(result.roles, [{ role: 'advisor', target: 'openai-codex/gpt-6-astra:xhigh:fast', status: 'resolved' }]);
   assert.deepEqual(result.findings.map((f) => [f.code, f.evidence, f.ref, f.status]), [
     ['AGENT-MODEL', '.omp/agents/turbo.md:4', 'openai-codex/gpt-6-astra:turbo', 'model-missing'],
-  ], ':turbo is not a selector suffix, so it is read as part of the id');
+    ['AGENT-MODEL', '.omp/agents/twice.md:4', 'openai-codex/gpt-6-astra:fast:std', 'model-missing'],
+  ], ':turbo is not a selector suffix and two tiers are not a selector, so both are read as part of the id');
+  assert.equal(agent('twice').selector, 'openai-codex/gpt-6-astra:fast:std', 'no half of an invalid pair comes off — the report quotes what was written');
 });
 
 test('proseModelRefs: a backticked selector is read as its model with a service tier, alone or beside a thinking level', (t) => {
