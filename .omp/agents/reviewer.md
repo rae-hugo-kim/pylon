@@ -98,8 +98,8 @@ output, an error, a cancellation, a refusal, a blocker/clarification message, a 
 a verdict such as `FAIL — could not read the diff` with no `file:line`, a pinned member that ran
 on another model — is `failed`: it contributes no findings and NEVER enters the sidecar's models
 element, even when its transcript has a model.
-**Pinned-model rule** (#166, 2026-12-16): `adversary-opus` and `adversary-gemini` pin an exact
-`provider/model` in their frontmatter — the `model (requested)` column above. Compare each one's
+**Pinned-model rule** (#166, 2026-12-16): `adversary-opus` and `adversary-gemini` pin an exact `provider/model` in their
+frontmatter (`model:` in `.omp/agents/<agent>.md` is the pin; the `model (requested)` column above mirrors it). Compare each one's
 LAST `model_change` `model` with its pin, verbatim. If they differ, the member is `failed` no
 matter what it returned: write `"status":"failed"`, `"failure":"requested <pin>, ran <last model>"`,
 `"verdict":null`, `"findings":[]` and `"heterogeneity":null` in its `.panel.jsonl` row (keep
