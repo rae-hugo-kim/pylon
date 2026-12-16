@@ -1,6 +1,6 @@
 name: friction-audit-baseline-162
 status: approved
-version: 1
+version: 2
 task_id: "20261216-045524-141b"
 # gh-loop worker Stage 2에 따라 이슈 #162 본문(배경, 근거, 범위 1~4, AC 5개, 비범위)과 범위 보충 댓글
 # (2026-12-14, `google-ai-ultra`를 `KNOWN_PROVIDERS`에 넣음)을 명세로 삼습니다. 이슈 본문과 댓글이 사용자 승인
@@ -9,10 +9,11 @@ goal: >
   #162: `harness-friction` 스킬의 결정적 검사(`scripts/friction.mjs`)와 scout 브리핑 문서
   (`references/harness-surface.md`)가 omp 18.18.6~18.22.0 기준에 머물러 있는 것을 omp 19.x 기준으로 옮깁니다
   (2026-11-17 감사 ④·2026-12-12 감사 D7 이월분). 프로바이더 바닥 목록에 빠진 id를 더하고, 모델 참조의 서비스 티어
-  접미를 벗기며, 축 문서의 축 1·2·3·4·6을 19.x 표면으로 고치고, `releases`가 릴리스별 큐레이션 불릿 수를 내게 합니다.
+  접미를 omp가 받는 자리에서 읽으며, 축 문서의 축 1·2·3·4·6을 19.x 표면으로 고치고, `releases`가 릴리스별 큐레이션 불릿 수를 내게 합니다.
 constraints:
   - "기준 버전 주석과 PR에는 실제로 읽은 버전을 적습니다. 이 호스트의 omp는 19.6.0이고 이슈는 19.5.1 기준이므로, 19.5.1 서술과 다른 점은 PR에 적습니다."
   - "셀렉터 접미는 문서·소스에서 확인한 것만 넣고 출처(파일·줄 또는 릴리스 노트)를 PR에 인용합니다. 찾지 못한 접미는 넣지 않습니다."
+  - "서비스 티어 접미는 omp가 받는 자리에서만 읽습니다(v2, 리뷰 r1 지적과 소스 확인). omp 19.6.0은 speed 접미를 `--model`·`/model`·`/switch`·`^` 멘션 셀렉터에서만 떼고(`packages/coding-agent/src/config/model-selector.ts`의 `splitSpeedSuffix`, 호출부 `model-resolver.ts`의 `splitCliModelSpeed`), 에이전트 `model:`과 `modelRoles`를 푸는 패턴 파서는 thinking 접미만 뗍니다(`splitThinkingSuffix`; `omp://task-agent-discovery.md:322-323` \"Service tiers are configuration-only; agent frontmatter … do not expose a tier field\"). 그래서 `stripLevel`(frontmatter·롤 대상)은 티어를 벗기지 않고, 산문 토큰만 티어 형태를 읽습니다."
   - "`google-ai-ultra`는 확인에 그치지 않고 목록에 넣고 테스트에 싣습니다(범위 보충 댓글)."
   - "은퇴한 프로바이더(`google-antigravity`·`google-gemini-cli` 등)는 목록에 남깁니다."
   - "`harness-friction`은 소스 리포 전용 스킬입니다 — `scripts/harness-sync.sh` 화이트리스트를 바꾸지 않습니다."
@@ -21,7 +22,7 @@ acceptance_criteria:
   - id: AC1
     title: "`KNOWN_PROVIDERS`가 `omp://providers.md` 표의 id를 모두 포함하고, 표 밖의 `google-ai-ultra`가 목록에 있습니다(테스트 포함)."
   - id: AC2
-    title: "`openai-codex/gpt-6-astra:fast` 같은 티어 접미 참조가 모델로 해석됩니다(테스트 포함)."
+    title: "티어 접미가 붙은 참조가 omp가 그 접미를 받는 자리(규칙·문서 산문의 셀렉터 표기, `openai-codex/gpt-6-astra:fast`·`:xhigh:fast`)에서 모델로 해석되고, 받지 않는 자리(에이전트 `model:`·`modelRoles`)에서는 `model-missing`으로 지적됩니다(테스트 포함)."
   - id: AC3
     title: "`harness-surface.md`가 이슈 근거 절의 축별 항목을 담습니다."
   - id: AC4
@@ -29,7 +30,7 @@ acceptance_criteria:
   - id: AC5
     title: "`node --test .omp/extensions/harness/tests/harness-friction.test.mjs`가 통과합니다."
 out_of_scope:
-  - "`friction.mjs models`의 판정 로직 변경 — 접미를 벗기는 목록과 산문 토큰의 접미 개수만 넓히고, 해석·지적 규칙은 그대로 둡니다."
+  - "`friction.mjs models`의 판정 로직 변경 — thinking 접미 목록(`persistent`)과 산문 토큰이 읽는 접미 형태만 넓히고, 해석·지적 규칙은 그대로 둡니다."
   - "`harness-skill-tune` 지적 17건의 처리."
   - "감사 자동화(#31)."
   - "`baseline.json` 갱신 — 마지막 감사 버전은 19.5.1 그대로이고, 19.5.1 → 19.6.0 구간 감사는 다음 감사의 몫입니다."
@@ -37,13 +38,14 @@ out_of_scope:
   - "`.omp/rules/harness-agent_routing.md:42`의 `openai-codex/gpt-5.6-sol` 지적(#110에 합쳐진 D4)."
 assumptions:
   - "읽은 버전은 omp 19.6.0입니다. `omp://providers.md` 표의 고유 id는 97개이고, 업스트림 `v19.5.1` 태그의 `docs/providers.md`로 다시 세어도 같은 97개(같은 집합)입니다. 이슈가 적은 93개와의 차이는 집계 방식에서 온 것으로 보이며, 목록에 없던 id 11개는 이슈와 같습니다."
-  - "셀렉터 접미의 출처는 `omp://models.md:942-943`(19.6.0)입니다: thinking `off|minimal|low|medium|high|xhigh|max|persistent|auto|inherit`, speed `fast|ultrafast|slow|std`, 순서 무관(`opus:high:fast`). `v19.5.1` 태그의 같은 줄은 speed 목록이 같고 thinking 목록에 `persistent`가 없습니다(`v19.6.0`이 추가)."
-  - "`stripLevel`은 `omp://models.md`의 접미 목록을 미러하므로 19.6.0의 `persistent`도 함께 넣습니다(이슈가 이름 짓지 않은 접미 — 명확하고 테스트 가능해 scope_self_detect_policy의 silent-append로 처리, PR에 명시)."
+  - "셀렉터 접미의 출처는 `omp://models.md:942-943`(19.6.0)과 `v19.6.0` 소스입니다: thinking `off|minimal|low|medium|high|xhigh|max|persistent|auto|inherit`, speed `fast|ultrafast|slow|std`(`config/service-tier.ts`의 `MODEL_SPEEDS`), 순서 무관(`opus:high:fast`). `v19.5.1` 태그의 같은 문서 줄은 speed 목록이 같고 thinking 목록에 `persistent`가 없습니다(`v19.6.0`이 추가)."
+  - "`stripLevel`은 omp의 thinking 접미 목록을 미러하므로 19.6.0의 `persistent`도 함께 넣습니다(이슈가 이름 짓지 않은 접미 — 명확하고 테스트 가능해 scope_self_detect_policy의 silent-append로 처리, PR에 명시)."
+  - "이슈 범위 2의 문장(\"`stripLevel`이 서비스 티어 접미도 벗기게\")은 글자 그대로 구현하지 않았습니다. `stripLevel`의 호출부는 에이전트 `model:`과 `modelRoles`뿐이고 omp는 그 두 자리에서 티어 접미를 받지 않으므로, 벗기면 omp가 풀지 못하는 고정값(`model: x:fast`)을 `해석됨`으로 보고하게 됩니다. 이 해석 차이는 머지 결정 요청에 선택지로 올립니다."
   - "축 문서는 이슈 근거 절의 항목에 더해 2026-11-17 감사 D5의 이월 항목(새 수명 주기 이벤트, eval `commit` 네임스페이스, `;` 목록, `task.steps`·제거된 필드, `widget`·`judge` 롤)을 같은 줄에 담습니다 — 이슈 배경이 ④의 이월이라고 밝힌 범위입니다."
   - "`v19.5.1`의 `read` `rev` 입력은 `v19.6.0`에서 제거되고 `git://show/<rev>:<path>`로 대체됐습니다(릴리스 노트). 축 2는 현재 표면으로 적습니다."
 risks:
-  - "omp는 '정확한 리터럴 모델 id가 접미 해석보다 우선'한다고 적지만(`omp://models.md:943`) 스크립트는 접미를 먼저 벗깁니다. id가 `:fast`로 끝나는 카탈로그 모델을 고정한 참조는 잘못 해석될 수 있습니다 — 기존 thinking 접미와 같은 종류의 한계이고 판정 로직 변경은 비범위입니다."
-  - "산문 토큰은 콜론 접미를 종류와 무관하게 최대 2개까지 받아 버립니다(기존 동작은 1개). 접미 유효성은 에이전트 `model:`과 `modelRoles`에서만 검사됩니다."
+  - "omp는 '정확한 리터럴 모델 id가 접미 해석보다 우선'하지만(`omp://models.md:942-943`) 스크립트는 thinking 접미를 먼저 벗깁니다. id가 `:max`처럼 접미 단어로 끝나는 카탈로그 모델을 고정한 참조는 잘못 해석될 수 있습니다 — 기존 한계이고 판정 로직 변경은 비범위입니다."
+  - "산문 토큰은 접미 한 단어를 종류와 무관하게 버리고(기존 동작), 두 개는 thinking 레벨과 speed의 쌍일 때만 읽습니다. omp가 받는 speed 축약형(`fa`·`ul` 등 2자 이상, `parseModelSpeed`)과 `@upstream` 라우팅 접미는 읽지 않습니다."
   - "업스트림 카탈로그의 `packages/catalog/src/compat/rules/providers/*.kdl`에는 표에 없는 이름(`dynamo`·`koboldcpp`·`tabbyapi` 등 20개)이 더 있습니다. 프로바이더 id인지 규칙 묶음인지 문서로 확인하지 못해 넣지 않았습니다."
 references:
   - path: https://github.com/rae-hugo-kim/pylon/issues/162
