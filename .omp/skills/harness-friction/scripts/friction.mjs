@@ -8,7 +8,8 @@
 //
 // `range` prints the audit window: baseline (baseline.json, or --from) → installed omp (or --to).
 // `releases` collects every upstream release in that window (gh release list/view) into one JSON
-// file and reports "N in range / M read" — the audit report quotes both numbers.
+// file and reports "N in range / M read" plus each release's curated bullet count and their total
+// — the audit report quotes these numbers, and a reader's "bullets read" is checked against them.
 // `models` is the deterministic model-reference survival check: every fixed `model:` value in
 // .omp/agents/*.md and every backticked `provider/model` id in .omp/rules/*.md + AGENTS.md must
 // resolve in the installed omp catalog (`omp models --kind all --json`). Role references
@@ -121,6 +122,22 @@ function viewRelease(tag) {
   return JSON.parse(run('gh', ['release', 'view', tag, '-R', UPSTREAM_REPO, '--json', RELEASE_FIELDS]));
 }
 
+// Curated bullets of one release body: the top-level `- ` lines above the `What's Changed`
+// heading, i.e. the package sections (`## @oh-my-pi/<pkg>` → `### Added / Changed / Fixed / …`).
+// The PR list under that heading and `New Contributors` are not release notes, and an indented
+// line belongs to the bullet above it. The count is by line shape alone (a `- ` line inside a
+// fenced block counts), the same definition as the hand `awk` counts of earlier audits.
+const PR_LIST_HEADING = /^#{1,6}\s+What['’]s Changed\b/;
+
+export function curatedBulletCount(body) {
+  let count = 0;
+  for (const line of String(body ?? '').split(/\r?\n/)) {
+    if (PR_LIST_HEADING.test(line)) break;
+    if (line.startsWith('- ')) count++;
+  }
+  return count;
+}
+
 function releasesCommand(values, ompBin) {
   if (!values.out) throw new Error('releases에는 --out <file.json>이 필요합니다.');
   const { from, to } = resolveRange(values, ompBin);
@@ -131,15 +148,18 @@ function releasesCommand(values, ompBin) {
   const failed = [];
   for (const r of inRange) {
     try {
-      read.push(viewRelease(r.tagName));
+      const release = viewRelease(r.tagName);
+      read.push({ ...release, bullets: curatedBulletCount(release.body) });
     } catch (error) {
       failed.push(`${r.tagName}: ${error.message}`);
     }
   }
-  fs.writeFileSync(values.out, `${JSON.stringify({ from, to, in_range: inRange.map((r) => r.tagName), releases: read }, null, 1)}\n`);
+  const bulletsTotal = read.reduce((sum, r) => sum + r.bullets, 0);
+  fs.writeFileSync(values.out, `${JSON.stringify({ from, to, in_range: inRange.map((r) => r.tagName), bullets_total: bulletsTotal, releases: read }, null, 1)}\n`);
   const summary = `구간 ${from} → ${to}: 릴리스 ${inRange.length}개 / 읽은 수 ${read.length}개 -> ${values.out}`;
   if (failed.length) throw new Error(`${summary}\n읽지 못한 릴리스:\n  ${failed.join('\n  ')}`);
-  return `${summary}\n`;
+  const perRelease = read.map((r) => `${r.tagName} ${r.bullets}`).join(' · ');
+  return `${summary}\n큐레이션 불릿 ${bulletsTotal}개${perRelease ? `: ${perRelease}` : ''}\n`;
 }
 
 // ---------- model references --------------------------------------------------------------------
@@ -193,34 +213,56 @@ function scalar(raw) {
 }
 
 const isRoleRef = (ref) => ref.startsWith('@');
-// Only a thinking level (`omp://models.md` selector suffix list) is a suffix; a catalog id that itself
-// contains a colon (`local/llama3.2:3b`) is kept.
-const stripLevel = (ref) => ref.replace(/:(?:off|minimal|low|medium|high|xhigh|max|auto|inherit)$/, '');
+// Selector suffixes, read on omp 19.6.0 (`omp://models.md` "optional `:thinkingLevel` suffix" /
+// "optional `:speed` suffix"; `splitThinkingSuffix` / `splitSpeedSuffix` in
+// packages/coding-agent/src/config/model-selector.ts, `MODEL_SPEEDS` in config/service-tier.ts):
+// one thinking level and one speed — the service tier, 19.4.2+ — in either order
+// (`opus:high:fast`). omp applies a speed on `--model`, `/model`, `/switch` and `^` mention
+// selectors only; on an agent `model:` value or a `modelRoles` target its pattern parser drops
+// the suffix with an "Invalid thinking level" warning and resolves the model in front of it
+// (`parseModelPatternInPool` in config/model-resolver.ts). The pinned model survives either way,
+// so the suffix comes off here wherever it is written. Anything else after a colon is taken as
+// part of the catalog id (`local/llama3.2:3b`) and is kept.
+const THINKING_SUFFIX = 'off|minimal|low|medium|high|xhigh|max|persistent|auto|inherit';
+const SPEED_SUFFIX = 'fast|ultrafast|slow|std';
+const SELECTOR_SUFFIX = new RegExp(`(?::(?:${THINKING_SUFFIX})(?::(?:${SPEED_SUFFIX}))?|:(?:${SPEED_SUFFIX})(?::(?:${THINKING_SUFFIX}))?)$`);
+const stripLevel = (ref) => ref.replace(SELECTOR_SUFFIX, '');
 
-// Provider ids omp ships or has shipped (`omp://providers.md` 18.18.6 plus the paused/retired
-// `google-antigravity`, `google-gemini-cli`, `google-generative-ai`, `kimi-code`) — the floor for
-// prose checks, so a rule that still names a retired provider is checked even when no agent or
-// role names it any more. The catalog, the agents and the role config extend this set at run time.
+// Provider ids omp ships or has shipped: every id in the `omp://providers.md` tables (read on omp
+// 19.6.0 — 97 ids, the same set as the 19.5.1 tables), the ids omp names outside those tables
+// (`apple`, `muse-code`, `kimi-code`, `kimi-code-global`, `antigravity-cli`, `google-ai-ultra`) and
+// the retired `google-antigravity`, `google-gemini-cli`, `google-generative-ai`, kept on purpose —
+// the floor for prose checks, so a rule that still names a retired provider is checked even when
+// no agent or role names it any more. The catalog, the agents and the role config extend this set
+// at run time.
 export const KNOWN_PROVIDERS = [
   'abliteration', 'aiand', 'aimlapi', 'alibaba-coding-plan', 'alibaba-token-plan', 'amazon-bedrock',
-  'anthropic', 'apple', 'azure', 'baseten', 'bedrock-mantle', 'cerebras', 'charm-hyper', 'cline-pass',
-  'cloudflare-ai-gateway', 'cloudflare-workers-ai', 'commandcode', 'coralbricks', 'coreweave', 'cursor',
-  'deepinfra', 'deepseek', 'devin', 'factory-droid', 'firepass', 'fireworks', 'github-copilot', 'gitlab-duo',
-  'gitlab-duo-agent', 'gmi-cloud', 'google', 'google-antigravity', 'google-gemini-cli', 'google-generative-ai',
-  'google-vertex', 'groq', 'helmcode', 'huggingface', 'inception', 'kilo', 'kimi-code', 'litellm', 'llama.cpp',
-  'lm-studio', 'meta', 'minimax', 'minimax-code', 'minimax-code-cn', 'mistral', 'modular', 'moonshot', 'muse-code',
-  'nanogpt', 'novita', 'nvidia', 'ollama', 'ollama-cloud', 'openai', 'openai-codex', 'opencode-go', 'opencode-zen',
-  'openrouter', 'otari', 'qianfan', 'qwen-portal', 'sakana', 'sambanova', 'scaleway', 'siliconflow',
-  'siliconflow-cn', 'singularityapi-dev', 'singularityapi-tech', 'snowflake', 'stepfun', 'synthetic', 'together',
-  'typesafe', 'umans', 'venice', 'vercel-ai-gateway', 'vllm', 'wafer-serverless', 'xai', 'xai-oauth', 'xiaomi',
-  'xiaomi-token-plan-ams', 'xiaomi-token-plan-cn', 'xiaomi-token-plan-sgp', 'yolo-auto', 'zai', 'zenmux',
-  'zhipu-coding-plan',
+  'anthropic', 'antigravity-cli', 'apple', 'arkanecloud', 'azure', 'baseten', 'bedrock-mantle', 'bifrost',
+  'cerebras', 'charm-hyper', 'chutes', 'cline-pass', 'cloudflare-ai-gateway', 'cloudflare-workers-ai',
+  'commandcode', 'coralbricks', 'coralbricks-subscription', 'coreweave', 'cursor', 'deepinfra', 'deepseek',
+  'devin', 'factory-droid', 'firepass', 'fireworks', 'github-copilot', 'gitlab-duo', 'gitlab-duo-agent',
+  'gmi-cloud', 'google', 'google-ai-ultra', 'google-antigravity', 'google-gemini-cli', 'google-generative-ai',
+  'google-vertex', 'groq', 'helmcode', 'huggingface', 'inception', 'kilo', 'kimi-code', 'kimi-code-global',
+  'kiro', 'liquid', 'litellm', 'llama.cpp', 'lm-studio', 'meta', 'minimax', 'minimax-cn', 'minimax-code',
+  'minimax-code-cn', 'mistral', 'modal', 'modular', 'moonshot', 'muse-code', 'nace', 'nanogpt', 'novita',
+  'nvidia', 'ollama', 'ollama-cloud', 'openai', 'openai-codex', 'opencode-go', 'opencode-zen', 'openrouter',
+  'otari', 'qianfan', 'qwen-portal', 'refuseless', 'sakana', 'sambanova', 'scaleway', 'siliconflow',
+  'siliconflow-cn', 'singularityapi-dev', 'singularityapi-tech', 'snowflake', 'stepfun', 'synthetic',
+  'together', 'typesafe', 'umans', 'venice', 'vercel-ai-gateway', 'verda', 'vllm', 'wafer-serverless', 'xai',
+  'xai-oauth', 'xiaomi', 'xiaomi-token-plan-ams', 'xiaomi-token-plan-cn', 'xiaomi-token-plan-sgp', 'yolo-auto',
+  'zai', 'zenmux', 'zhipu-coding-plan',
 ];
 
-// Backticked `provider/model[:level]` tokens in prose. Only known providers are considered, so
-// repo paths (`docs/harness`) and version tags (`harness/2026.90`) never match. A provider id may
-// contain a dot (`llama.cpp`).
-const CODE_TOKEN = /`([a-z][a-z0-9.-]*)\/([a-z0-9][a-z0-9.-]*)(?::[a-z]+)?`/g;
+// Backticked `provider/model` tokens in prose, with the suffixes a selector written there may
+// carry: one suffix of any word (the pre-19.x reading, kept), or a thinking level and a speed in
+// either order (`x:high:fast`). Only known providers are considered, so repo paths
+// (`docs/harness`) and version tags (`harness/2026.90`) never match. A provider id may contain a
+// dot (`llama.cpp`).
+const CODE_TOKEN = new RegExp(
+  '`([a-z][a-z0-9.-]*)\\/([a-z0-9][a-z0-9.-]*)'
+  + `(?::[a-z]+|:(?:${THINKING_SUFFIX}):(?:${SPEED_SUFFIX})|:(?:${SPEED_SUFFIX}):(?:${THINKING_SUFFIX}))?\``,
+  'g',
+);
 
 export function proseModelRefs(content, knownProviders) {
   const refs = [];

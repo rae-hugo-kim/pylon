@@ -7,8 +7,8 @@
 // harness-skill-tune.test.mjs and docs-drift.test.mjs.
 import { test as nodeTest } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { mkdtempReal } from './helpers/real-tmpdir.mjs';
@@ -211,6 +211,77 @@ test('releasesInRange: (baseline, to] ascending, drafts/prereleases and non-semv
   assert.deepEqual(friction.releasesInRange(list, '18.18.6', '18.18.6'), []);
 });
 
+// Providers that joined `KNOWN_PROVIDERS` through omp 19.6.0 (#162): the 11 `omp://providers.md`
+// table ids the 18.18.6 list lacked, and three named outside the tables.
+const PROVIDERS_ADDED_162 = [
+  'arkanecloud', 'bifrost', 'chutes', 'coralbricks-subscription', 'kiro', 'liquid', 'minimax-cn', 'modal', 'nace',
+  'refuseless', 'verda', 'antigravity-cli', 'google-ai-ultra', 'kimi-code-global',
+];
+
+test('models: a rule naming a provider added through omp 19.6.0 is checked once the catalog, agents and roles no longer name it', (t) => {
+  const root = tmp(t, 'friction-floor-19-');
+  // `google-ai-ultra/gemini-4-neon` is the reference the harness itself would leave behind if the
+  // third panel member were retired again; the others stand for any rule that names the provider.
+  const refs = PROVIDERS_ADDED_162.map((id) => `${id}/${id === 'google-ai-ultra' ? 'gemini-4-neon' : 'some-model'}`);
+  put(root, '.omp/rules/r.md', `${refs.map((ref) => `Panel member: \`${ref}\`.`).join('\n')}\n`);
+  const result = friction.checkModelRefs({ repoRoot: root, modelsJson: catalog, rolesJson: {}, releases: [] });
+  assert.deepEqual(result.findings.map((f) => [f.code, f.evidence, f.ref, f.status]), refs.map((ref, i) => ['RULE-MODEL', `.omp/rules/r.md:${i + 1}`, ref, 'provider-missing']));
+});
+
+test('models: a selector suffix on an agent model or a role target comes off — a service tier alone or beside a thinking level, :persistent — and nothing else does', (t) => {
+  const root = tmp(t, 'friction-tier-');
+  const suffixes = ['fast', 'ultrafast', 'slow', 'std', 'high:fast', 'fast:high', 'persistent', 'persistent:std'];
+  suffixes.forEach((suffix, i) => put(root, `.omp/agents/a${i}.md`, agentMd(`a${i}`, `"openai-codex/gpt-6-astra:${suffix}"`)));
+  put(root, '.omp/agents/tagged.md', agentMd('tagged', '"local/llama3.2:3b:fast"'));
+  put(root, '.omp/agents/turbo.md', agentMd('turbo', '"openai-codex/gpt-6-astra:turbo"'));
+  const tierCatalog = { models: [...catalog.models, { provider: 'local', kind: 'chat', id: 'llama3.2:3b', selector: 'local/llama3.2:3b' }] };
+  const result = friction.checkModelRefs({ repoRoot: root, modelsJson: tierCatalog, rolesJson: { advisor: 'openai-codex/gpt-6-astra:xhigh:fast' }, releases: [] });
+
+  const agent = (name) => result.agents.find((a) => a.file === `.omp/agents/${name}.md`).refs[0];
+  suffixes.forEach((suffix, i) => assert.deepEqual([agent(`a${i}`).selector, agent(`a${i}`).status], ['openai-codex/gpt-6-astra', 'resolved'], `:${suffix}`));
+  assert.deepEqual([agent('tagged').selector, agent('tagged').status], ['local/llama3.2:3b', 'resolved'], 'the tier comes off; the colon inside the catalog id stays');
+  assert.deepEqual(result.roles, [{ role: 'advisor', target: 'openai-codex/gpt-6-astra:xhigh:fast', status: 'resolved' }]);
+  assert.deepEqual(result.findings.map((f) => [f.code, f.evidence, f.ref, f.status]), [
+    ['AGENT-MODEL', '.omp/agents/turbo.md:4', 'openai-codex/gpt-6-astra:turbo', 'model-missing'],
+  ], ':turbo is not a selector suffix, so it is read as part of the id');
+});
+
+test('proseModelRefs: a backticked selector is read as its model with a service tier, alone or beside a thinking level', (t) => {
+  const refs = (text) => friction.proseModelRefs(text, new Set(['openai-codex'])).map((r) => r.ref);
+  for (const suffix of ['', ':xhigh', ':fast', ':std', ':xhigh:fast', ':fast:xhigh', ':ultrafast:persistent', ':slow:off']) {
+    assert.deepEqual(refs(`Run \`openai-codex/gpt-6-astra${suffix}\` here.`), ['openai-codex/gpt-6-astra'], suffix || '(no suffix)');
+  }
+  assert.deepEqual(refs('`openai-codex/gpt-6-astra:fast:std`, `openai-codex/gpt-6-astra:high:low`'), [], 'two tiers, or two levels, are not a selector');
+
+  // End to end: a retired provider written with both suffixes is still caught by the floor.
+  const root = tmp(t, 'friction-prose-tier-');
+  put(root, '.omp/agents/opus.md', agentMd('opus', '"anthropic/claude-opus-5-5"'));
+  put(root, '.omp/rules/r.md', 'The advisor runs `openai-codex/gpt-6-astra:xhigh:fast`; the third family ran as `google-antigravity/gemini-4-argon:high:fast`.\n');
+  const result = friction.checkModelRefs({ repoRoot: root, modelsJson: catalog, rolesJson: {}, releases: [] });
+  assert.deepEqual(result.findings.map((f) => [f.code, f.evidence, f.ref, f.status]), [['RULE-MODEL', '.omp/rules/r.md:1', 'google-antigravity/gemini-4-argon', 'provider-missing']]);
+});
+
+const releaseBody = [
+  '## @oh-my-pi/pi-coding-agent', '', '### Added', '',
+  '- Added a thing ([#1](x))',
+  '  - an indented line under it',
+  '- Added another thing', '',
+  '### Fixed', '',
+  '- Fixed the What\'s Changed link in the footer', '',
+  '## What\'s Changed', '',
+  '* feat: a thing by @a in https://x/pull/1',
+  '- a dash line in the PR list', '',
+  '## New Contributors', '',
+  '- @a made their first contribution', '',
+].join('\n');
+
+test('curatedBulletCount: top-level "- " lines above the What\'s Changed heading', () => {
+  assert.equal(friction.curatedBulletCount(releaseBody), 3, 'sub-bullets, the PR list and New Contributors are not curated bullets');
+  assert.equal(friction.curatedBulletCount(releaseBody.replace(/\n/g, '\r\n')), 3, 'CRLF body');
+  assert.equal(friction.curatedBulletCount('- one\n- two\n'), 2, 'a body without a PR list is counted to its end');
+  assert.equal(friction.curatedBulletCount(''), 0);
+});
+
 test('compareVersions orders numerically, not lexically', () => {
   assert.ok(friction.compareVersions('18.9.9', '18.11.1') < 0);
   assert.ok(friction.compareVersions('v18.18.10', '18.18.9') > 0);
@@ -232,6 +303,25 @@ test('nextBaseline: moves the current entry into history, refuses regressions an
   assert.throws(() => friction.nextBaseline(current, { version: '18.18.6', report: 'missing.md', date: '2026-11-13', reportExists: () => false }), /--report 경로가 리포에 없습니다/);
   assert.throws(() => friction.nextBaseline(current, { version: '18.19.0-rc.1', report: 'r.md', date: '2026-11-13' }), /--set은 x\.y\.z/);
   assert.throws(() => friction.nextBaseline(current, { version: '18.18.6', report: 'r.md', date: '2026-13-45' }), /실제 날짜/);
+});
+
+test('CLI: releases reports each release\'s curated bullet count and the total, in the output and in releases.json', { skip: process.platform === 'win32' ? 'uses a POSIX sh stub for gh' : false }, (t) => {
+  const root = tmp(t, 'friction-releases-');
+  // `gh release view <tag> …` answers from a fixture directory; the listing comes from --list-json.
+  chmodSync(put(root, 'bin/gh', '#!/bin/sh\n[ "$1 $2" = "release view" ] || exit 64\nexec cat "$GH_STUB_DIR/$3.json"\n'), 0o755);
+  put(root, 'view/v19.5.0.json', JSON.stringify({ tagName: 'v19.5.0', url: 'u/19.5.0', body: releaseBody }));
+  put(root, 'view/v19.5.1.json', JSON.stringify({ tagName: 'v19.5.1', url: 'u/19.5.1', body: '### Fixed\n\n- one\n' }));
+  const listFile = put(root, 'list.json', JSON.stringify([{ tagName: 'v19.5.1' }, { tagName: 'v19.5.0' }, { tagName: 'v19.4.11' }]));
+  const out = join(root, 'releases.json');
+  const env = { ...process.env, PATH: `${join(root, 'bin')}${delimiter}${process.env.PATH}`, GH_STUB_DIR: join(root, 'view') };
+
+  const run = spawnSync(process.execPath, [scriptPath, 'releases', '--from', '19.4.11', '--to', '19.5.1', '--list-json', listFile, '--out', out], { encoding: 'utf8', env });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, `구간 19.4.11 → 19.5.1: 릴리스 2개 / 읽은 수 2개 -> ${out}\n큐레이션 불릿 4개: v19.5.0 3 · v19.5.1 1\n`);
+  const record = JSON.parse(readFileSync(out, 'utf8'));
+  assert.deepEqual(record.releases.map((r) => [r.tagName, r.bullets]), [['v19.5.0', 3], ['v19.5.1', 1]]);
+  assert.equal(record.bullets_total, 4);
+  assert.equal(record.releases[0].body, releaseBody, 'the body the models check cites from is kept as received');
 });
 
 test('CLI: range reads the committed baseline and installed omp, or --from/--to; models runs on fixture inputs', (t) => {
