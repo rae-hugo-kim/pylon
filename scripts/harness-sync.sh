@@ -227,6 +227,7 @@ PATHS=(
   # .omp/agents — INDIVIDUAL FILES: consumers add their own agents next to these.
   ".omp/agents/adversary.md"
   ".omp/agents/adversary-opus.md"
+  ".omp/agents/adversary-gemini.md"
   ".omp/agents/code-reviewer.md"
   ".omp/agents/reviewer.md"
   ".omp/agents/verifier.md"

@@ -1,71 +1,82 @@
-name: friction-audit-baseline-162
+name: adversary-gemini-restore-166
 status: done
 completed: 2026-12-16
-version: 3
-task_id: "20261216-045524-141b"
-# gh-loop worker Stage 2에 따라 이슈 #162 본문(배경, 근거, 범위 1~4, AC 5개, 비범위)과 범위 보충 댓글
-# (2026-12-14, `google-ai-ultra`를 `KNOWN_PROVIDERS`에 넣음)을 명세로 삼습니다. 이슈 본문과 댓글이 사용자 승인
-# 명세이므로 처음부터 approved로 씁니다. 직전 완료 seed(tool-command-dispatch-160)는 git 이력에 보존합니다.
+version: 1
+task_id: "20261216-091530-a66e"
+# gh-loop worker Stage 2에 따라 이슈 #166 본문(배경, 결정, 근거, 범위 1~6, AC 6개, 비범위, 확인 문장, 제약)과
+# 결정 댓글(2026-12-16 "세션에서 직접 결정함", nonce 1797410335-1052 — 선택지 1을 고정 모델 멤버 전체에 적용)을
+# 명세로 삼습니다. 이슈 본문과 그 댓글이 사용자 승인 명세이므로 처음부터 approved로 씁니다. AC7은 그 결정이 더한
+# 요구입니다. 직전 완료 seed(friction-audit-baseline-162)는 git 이력에 보존합니다.
 goal: >
-  #162: `harness-friction` 스킬의 결정적 검사(`scripts/friction.mjs`)와 scout 브리핑 문서
-  (`references/harness-surface.md`)가 omp 18.18.6~18.22.0 기준에 머물러 있는 것을 omp 19.x 기준으로 옮깁니다
-  (2026-11-17 감사 ④·2026-12-12 감사 D7 이월분). 프로바이더 바닥 목록에 빠진 id를 더하고, 모델 참조의 서비스 티어
-  접미를 벗기며, 축 문서의 축 1·2·3·4·6을 19.x 표면으로 고치고, `releases`가 릴리스별 큐레이션 불릿 수를 내게 합니다.
+  #166: Pass 2 adversary 패널의 세 번째 멤버(gemini 계열)를 `adversary-gemini`(`google-ai-ultra/gemini-4-neon`,
+  thinking `high`)로 되살려 패널을 상시 3인으로 돌립니다(#135 퇴역의 역방향, 재검토 트리거 충족). 범위 1의 실측에서
+  프로바이더를 쓸 수 없는 고정 모델 멤버가 에러 없이 부모 모델로 대체돼 완주하는 것이 재현됐으므로, 사용자 결정에 따라
+  고정 모델 멤버(`adversary-opus`·`adversary-gemini`)의 실측 모델이 고정값과 다르면 reviewer가 그 멤버를 `failed`로
+  기록하는 규칙을 함께 넣습니다.
 constraints:
-  - "기준 버전 주석과 PR에는 실제로 읽은 버전을 적습니다. 이 호스트의 omp는 19.6.0이고 이슈는 19.5.1 기준이므로, 19.5.1 서술과 다른 점은 PR에 적습니다."
-  - "셀렉터 접미는 문서·소스에서 확인한 것만 넣고 출처(파일·줄 또는 릴리스 노트)를 PR에 인용합니다. 찾지 못한 접미는 넣지 않습니다."
-  - "서비스 티어 접미는 이슈 범위 2대로 `stripLevel`에서 벗깁니다(v3). v2는 리뷰 r1 지적 1을 따라 에이전트 `model:`·`modelRoles`에서는 벗기지 않게 좁혔지만, 리뷰 r2가 찾은 소스 사실로 그 전제가 틀렸습니다: omp 19.6.0은 speed 접미를 `--model`·`/model`·`/switch`·`^` 멘션 셀렉터에서만 적용하되(`config/model-selector.ts` `splitSpeedSuffix`, `config/model-resolver.ts` `splitCliModelSpeed`), 에이전트 패턴·롤 값을 푸는 `parseModelPatternInPool`은 무효 접미를 \"Invalid thinking level … Using default instead\" 경고와 함께 버리고 앞의 모델로 해석합니다(`model-resolver.ts`, `allowInvalidThinkingSelectorFallback` 기본 true). 고정한 모델은 어느 자리에서든 살아 있으므로 생존 검사는 해석된 것으로 봅니다."
-  - "`google-ai-ultra`는 확인에 그치지 않고 목록에 넣고 테스트에 싣습니다(범위 보충 댓글)."
-  - "은퇴한 프로바이더(`google-antigravity`·`google-gemini-cli` 등)는 목록에 남깁니다."
-  - "`harness-friction`은 소스 리포 전용 스킬입니다 — `scripts/harness-sync.sh` 화이트리스트를 바꾸지 않습니다."
+  - "범위 1의 실측 세 가지(완주와 한도 소모, 프로바이더를 쓸 수 없을 때의 종료 형태, 계열 판정)는 설계·구현보다 먼저 했고 결과를 PR에 적습니다."
+  - "게이트 로직은 고치지 않습니다. `review-gate`의 계열 판정은 테스트로 고정만 합니다."
+  - "`adversary-gemini.md`와 `adversary-opus.md`의 frontmatter 아래 본문은 `adversary.md`와 바이트 동일해야 합니다."
+  - "`AGENTS.md`를 바꾸면 `claudedocs/CLAUDEKR.md`를 같은 변경에서 맞추고, `source_commit_hash` 재스탬프는 `AGENTS.md`를 건드리지 않는 후속 커밋으로 합니다."
+  - "고정 모델 불일치 규칙의 대상은 frontmatter `model`이 고정값인 멤버 전체(지금은 `adversary-opus`·`adversary-gemini`)이고, 롤 참조 멤버 `adversary`(`@advisor`)는 대상이 아닙니다."
+  - "Ultra 월 한도는 계정 전체가 공유합니다. 실측과 리뷰 라운드 전후의 `omp usage` 값을 PR에 적고, 한 라운드에 5%p 이상 줄면 라운드를 더 돌리기 전에 결정 요청으로 묻습니다."
+  - "확인 문장(이 diff의 reviewer 3-pass `.panel.jsonl`에 adversary 멤버 3명, `adversary-gemini` 행의 실측 모델이 `google-ai-ultra/gemini-4-neon`)은 코드 커밋 앞의 리뷰 라운드에서 재고 PR에 적습니다. 3인 패널이 실제로 돌지 않았으면 돌았다고 적지 않고 결정 요청으로 묻습니다."
+  - "호스트 설정(`~/.omp`, `modelRoles`)을 고치지 않고 로그아웃하지 않습니다. 재현은 격리된 `--config` 오버레이로만 합니다."
   - "버전 범프·태그·머지·force-push는 하지 않습니다."
 acceptance_criteria:
   - id: AC1
-    title: "`KNOWN_PROVIDERS`가 `omp://providers.md` 표의 id를 모두 포함하고, 표 밖의 `google-ai-ultra`가 목록에 있습니다(테스트 포함)."
+    title: "범위 1의 세 실측 결과(완주 여부와 한도 소모, 프로바이더를 쓸 수 없을 때의 종료 형태, 계열 판정)가 PR에 적혀 있습니다."
   - id: AC2
-    title: "`openai-codex/gpt-6-astra:fast` 같은 티어 접미 참조가 모델로 해석됩니다(테스트 포함)."
+    title: "`.omp/agents/adversary-gemini.md`가 있고 frontmatter 아래 본문이 `adversary.md`와 바이트 동일합니다. `adversary-opus.md`도 여전히 동일합니다."
   - id: AC3
-    title: "`harness-surface.md`가 이슈 근거 절의 축별 항목을 담습니다."
+    title: "`reviewer.md`, 규칙 3개, `harness-check` 스킬, `harness-surface.md`, `AGENTS.md`, `claudedocs/CLAUDEKR.md`가 6종 에이전트와 3인 패널로 일치하고, 옛 서술이 날짜 박힌 이력 문장 밖에는 남아 있지 않습니다."
   - id: AC4
-    title: "`friction.mjs releases` 출력에 릴리스별 불릿 수와 합이 있고 `SKILL.md` 2단계가 그 수를 기준으로 삼습니다."
+    title: "`scripts/harness-sync.sh` 목록에 `adversary-gemini.md`가 있고, `review-gate`가 `google-ai-ultra/gemini-4-neon`을 gemini 계열로 판정하는 테스트가 있습니다."
   - id: AC5
-    title: "`node --test .omp/extensions/harness/tests/harness-friction.test.mjs`가 통과합니다."
+    title: "`node .omp/skills/harness-friction/scripts/friction.mjs models`가 새 에이전트에 `AGENT-MODEL`·`AGENT-PROSE` 지적을 내지 않습니다."
+  - id: AC6
+    title: "`node --test .omp/extensions/harness/tests/*.test.mjs`와 `node scripts/docs-drift`가 통과합니다."
+  - id: AC7
+    title: "고정 모델 멤버의 마지막 `model_change`가 고정값과 다르면 reviewer가 그 멤버를 `failed`로 기록하는 규칙이 `reviewer.md`와 규칙 문서에 있고, 격리 오버레이 실측에서 대체된 멤버가 `.panel.jsonl`에 `failed`로 남으며 사이드카 models 배열에 완료 멤버로 들어가지 않습니다."
 out_of_scope:
-  - "`friction.mjs models`의 판정 로직 변경 — 벗기는 접미 목록과 산문 토큰이 읽는 접미 형태만 넓히고, 해석·지적 규칙은 그대로 둡니다(omp의 무효 접미 폴백 전체를 미러하는 일 포함)."
-  - "`harness-skill-tune` 지적 17건의 처리."
-  - "감사 자동화(#31)."
-  - "`baseline.json` 갱신 — 마지막 감사 버전은 19.5.1 그대로이고, 19.5.1 → 19.6.0 구간 감사는 다음 감사의 몫입니다."
-  - "`harness-surface.md`의 축 5·7·8·9와 보고 형식."
-  - "`.omp/rules/harness-agent_routing.md:42`의 `openai-codex/gpt-5.6-sol` 지적(#110에 합쳐진 D4)."
+  - "`@advisor` 롤, `code-reviewer`(Pass 3) 모델, `modelRoles` 변경."
+  - "`friction.mjs`의 `KNOWN_PROVIDERS` — `google-ai-ultra`는 #162에서 이미 들어갔습니다."
+  - "`scripts/harness-sync.sh`의 파일 단위 퇴역 메커니즘, 소비 리포의 실제 동기화."
+  - "`adversary-opus`의 거취, 패널 인원 재평가."
+  - "구글 약관 판단."
+  - "`review-gate` 등 게이트 로직 변경, 고정 모델 불일치 규칙의 기계 강제."
+  - "롤 참조 멤버 `adversary`를 롤이 가리키는 모델과 비교하는 일(결정에 들어 있지 않습니다)."
+  - "`.omp/rules/harness-agent_routing.md:42`의 `openai-codex/gpt-5.6-sol` 지적(#110)."
 assumptions:
-  - "읽은 버전은 omp 19.6.0입니다. `omp://providers.md` 표의 고유 id는 97개이고, 업스트림 `v19.5.1` 태그의 `docs/providers.md`로 다시 세어도 같은 97개(같은 집합)입니다. 이슈가 적은 93개와의 차이는 집계 방식에서 온 것으로 보이며, 목록에 없던 id 11개는 이슈와 같습니다."
-  - "셀렉터 접미의 출처는 `omp://models.md:942-943`(19.6.0)과 `v19.6.0` 소스입니다: thinking `off|minimal|low|medium|high|xhigh|max|persistent|auto|inherit`, speed `fast|ultrafast|slow|std`(`config/service-tier.ts`의 `MODEL_SPEEDS`), 순서 무관(`opus:high:fast`). `v19.5.1` 태그의 같은 문서 줄은 speed 목록이 같고 thinking 목록에 `persistent`가 없습니다(`v19.6.0`이 추가)."
-  - "`stripLevel`은 omp의 셀렉터 접미 목록을 미러하므로 19.6.0의 `persistent`도 함께 넣습니다(이슈가 이름 짓지 않은 접미 — 명확하고 테스트 가능해 scope_self_detect_policy의 silent-append로 처리, PR에 명시)."
-  - "omp는 에이전트 `model:`·`modelRoles`에 붙은 티어 접미를 적용하지 않습니다(경고 뒤 기본 티어로 실행). 생존 검사는 모델의 존재만 보므로 이 사실은 지적하지 않고 스킬의 \"한계\"에 적습니다."
-  - "축 문서는 이슈 근거 절의 항목에 더해 2026-11-17 감사 D5의 이월 항목(새 수명 주기 이벤트, eval `commit` 네임스페이스, `;` 목록, `task.steps`·제거된 필드, `widget`·`judge` 롤)을 같은 줄에 담습니다 — 이슈 배경이 ④의 이월이라고 밝힌 범위입니다."
-  - "`v19.5.1`의 `read` `rev` 입력은 `v19.6.0`에서 제거되고 `git://show/<rev>:<path>`로 대체됐습니다(릴리스 노트). 축 2는 현재 표면으로 적습니다."
+  - "실측 환경은 omp 19.6.0, 이 호스트, 2026-12-16입니다. 프로브는 이 브랜치의 로컬 클론(`/tmp/ghloop166-probe/repo`)에서 `omp -p`로 돌렸습니다."
+  - "고정값과의 비교는 멤버 트랜스크립트의 **마지막** `model_change`로 합니다 — 결정 요청의 선택지 1 문구이고, 기존 규칙이 멤버의 모델을 마지막 레코드로 정의하는 것과 같습니다."
+  - "`scripts/harness-sync.sh`의 에이전트 블록은 주석 줄 포함 227-233입니다. 규칙 문서의 옛 줄 참조(`216-221`)와 `harness-code_review_policy.md`의 `reviewer.md` 줄 참조는 #135 커밋(`cac4eaf`)이 고친 자리와 같아 함께 현재 줄로 맞춥니다."
+  - "`adversary.md` 본문의 `the other panel member`를 `members`로 되돌립니다(`cac4eaf`의 역방향 — 미러 두 개에 같은 바이트로 반영)."
 risks:
-  - "omp는 '정확한 리터럴 모델 id가 접미 해석보다 우선'하지만(`omp://models.md:942-943`) 스크립트는 접미를 먼저 벗깁니다. id가 `:max`·`:fast`처럼 접미 단어로 끝나는 카탈로그 모델을 고정한 참조는 잘못 해석될 수 있습니다 — 기존 thinking 접미와 같은 종류의 한계이고 판정 로직 변경은 비범위입니다."
-  - "omp는 문서화되지 않은 무효 접미(`:turbo`)도 경고와 함께 버리고 앞의 모델로 해석하지만 스크립트는 문서화된 접미만 벗기므로, 그런 고정값은 `model-missing`으로 나옵니다(기존 동작). 산문 토큰은 접미 한 단어를 종류와 무관하게 버리고(기존 동작), 두 개는 thinking 레벨과 speed의 쌍일 때만 읽습니다. speed 축약형(`fa`·`ul` 등, `parseModelSpeed`)과 `@upstream` 라우팅 접미는 읽지 않습니다."
-  - "업스트림 카탈로그의 `packages/catalog/src/compat/rules/providers/*.kdl`에는 표에 없는 이름(`dynamo`·`koboldcpp`·`tabbyapi` 등 20개)이 더 있습니다. 프로바이더 id인지 규칙 묶음인지 문서로 확인하지 못해 넣지 않았습니다."
+  - "고정 모델 불일치 규칙은 reviewer(LLM)가 수행하는 프롬프트 수준 규칙입니다. reviewer가 비교를 빠뜨리면 대체된 멤버가 완료로 남을 수 있고, 그 경우에도 게이트는 실측 모델의 계열만 세므로 거짓 이종 증거는 생기지 않습니다."
+  - "Ultra 로그인이 없는 머신에서는 리뷰마다 대체된 멤버의 실행 1회분(실측 3분 32초)이 버려집니다. 사전 스킵은 이 결정의 범위가 아닙니다."
+  - "월 한도 소진 상태와 로그인이 전혀 없는 프로필의 서브에이전트 경로는 재현하지 못했습니다(릴리스 노트와 omp 문서 인용으로 대신)."
+  - "`adversary-opus`도 규칙의 대상이라, 호스트 `retry.fallbackChains`로 다른 모델에 내려앉아 끝난 opus 멤버의 finding은 이제 채택되지 않습니다."
 references:
-  - path: https://github.com/rae-hugo-kim/pylon/issues/162
-    reason: 명세(배경·근거·범위 1~4·비범위·AC)와 범위 보충 댓글
-  - path: docs/handoff/handoff_2026-12-12_omp-19-5-1-friction-audit.md
-    reason: "출처 — §2 D7(프로바이더 11개, 티어 접미, 축 문서 항목), 배경 3(릴리스별 awk 불릿 수 — 합 2,474)"
-  - path: docs/handoff/handoff_2026-11-17_omp-18-22-0-friction-audit.md
-    reason: "출처 — §2 D4(`antigravity-cli`), D5(축 1·2·4 이월 항목)"
-  - path: .omp/skills/harness-friction/scripts/friction.mjs
-    reason: "`KNOWN_PROVIDERS`, `stripLevel`(셀렉터 접미), `CODE_TOKEN`, `curatedBulletCount`·`releasesCommand`"
-  - path: .omp/skills/harness-friction/references/harness-surface.md
-    reason: "축 1·2·3·4·6"
-  - path: .omp/skills/harness-friction/SKILL.md
-    reason: "2단계(불릿 수 기준), 4단계(접미 서술), Verification"
-  - path: .omp/extensions/harness/tests/harness-friction.test.mjs
-    reason: "프로바이더 바닥·셀렉터 접미·불릿 수·`releases` CLI 테스트"
+  - path: https://github.com/rae-hugo-kim/pylon/issues/166
+    reason: 명세(배경·결정·근거·범위 1~6·AC·비범위·확인 문장·제약), 실측 결과와 결정 요청 댓글, 세션 직접 결정 댓글
+  - path: .omp/agents/reviewer.md
+    reason: "Pass 2 패널 절(3인 표·스폰 템플릿·Completed·Pinned-model rule), Cross-Validation, Constraints의 멤버 실패 처리, 산출물·보고 템플릿"
+  - path: .omp/agents/adversary-gemini.md
+    reason: "새 멤버 — frontmatter + `adversary.md` 미러 본문"
+  - path: .omp/rules/harness-agent_routing.md
+    reason: "에이전트 6종, adversary 모델 선택(주 경로 `@advisor` + gemini), 패널 절(복원 근거·고정 모델 불일치)"
+  - path: .omp/rules/harness-adversarial_review.md
+    reason: "불변식 1(완료 정의)·5(라우팅 프로브), 패널 3명"
+  - path: .omp/rules/harness-harness_integration_contract.md
+    reason: "에이전트 6종·3인 패널·sync 줄 참조"
+  - path: .omp/extensions/harness/tests/review-gate.test.mjs
+    reason: "`google-ai-ultra/gemini-4-neon` 계열 판정 테스트"
+  - path: scripts/harness-sync.sh
+    reason: "에이전트 화이트리스트"
 estimate:
-  risk: medium
-  files: 5
-  depth: low
+  risk: high
+  files: 15
+  depth: high
   model: anthropic/claude-fable-5-2
   effort: high

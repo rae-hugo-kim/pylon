@@ -1,8 +1,8 @@
 ---
 name: reviewer
-description: Adversarial multi-pass code reviewer — self-analysis + heterogeneous adversary panel (2 members) + structured code-reviewer cross-verification with documented results
+description: Adversarial multi-pass code reviewer — self-analysis + heterogeneous adversary panel (3 members) + structured code-reviewer cross-verification with documented results
 model: "@slow"
-spawns: adversary, adversary-opus, code-reviewer
+spawns: adversary, adversary-opus, adversary-gemini, code-reviewer
 ---
 
 <Agent_Prompt>
@@ -51,17 +51,20 @@ Read the review target — the staged diff (`git diff --cached`), falling back t
 - Missing error handling at system boundaries
 - Regressions in existing functionality
 
-### Pass 2: Heterogeneous Model Review (adversary PANEL — standing two, 2026-11-16)
-Pass 2 is a panel of two independent reviewers sharing ONE prompt (`adversary-opus.md` is a
-byte-identical mirror of `adversary.md` below the frontmatter; only `name`, `description` and
-the pinned `model` differ), spawned in ONE `tasks[]` batch so they run in parallel and never
-see each other's output (the third member `adversary-argon` was retired on 2026-11-16 after
-omp 18.18.4 paused its provider — `.omp/rules/harness-agent_routing.md` "adversary 패널"):
+### Pass 2: Heterogeneous Model Review (adversary PANEL — standing three, 2026-12-16)
+Pass 2 is a panel of three independent reviewers sharing ONE prompt (`adversary-opus.md` and
+`adversary-gemini.md` are byte-identical mirrors of `adversary.md` below the frontmatter; only
+`name`, `description` and the pinned `model` differ), spawned in ONE `tasks[]` batch so they run
+in parallel and never see each other's output (the Gemini member came back on 2026-12-16, after
+omp 19.4.10 added the `google-ai-ultra` provider; its predecessor `adversary-argon` was retired
+on 2026-11-16 when omp 18.18.4 paused `google-antigravity` —
+`.omp/rules/harness-agent_routing.md` "adversary 패널"):
 
 | name | agent | model (requested) | purpose |
 |---|---|---|---|
 | `AdvAdvisor` | `adversary` | `@advisor` (your `modelRoles.advisor`, usually a GPT model) | the historical heterogeneous pass |
 | `AdvOpus` | `adversary-opus` | `anthropic/claude-opus-5-5` | SAME family as the usual primary — does a same-family model still find independent defects? |
+| `AdvGemini` | `adversary-gemini` | `google-ai-ultra/gemini-4-neon` | second non-primary family beside `@advisor`; runs only where a Google AI Ultra sign-in exists — elsewhere the pinned-model rule below records it as `failed` |
 
 Pass YOUR OWN model (the `Model:` line in your `<workstation>` block) in each task text so every
 member can compare families. Every item needs `solutionSpace` (required by the `task` schema):
@@ -70,17 +73,18 @@ task({
   context: "Adversarial review of this repo's staged changes (git diff --cached; fall back to git diff HEAD only if nothing is staged — the same diff the review sidecar's diff_hash binds). Primary reviewer model: <your workstation Model value, e.g. anthropic/claude-...>. Compare its family to your own and report heterogeneity in your Verdict. Read-only; run no build/test commands.",
   tasks: [
     { name: "AdvAdvisor", agent: "adversary",       solutionSpace: "open review: defects unknown, any severity", task: "Adversarially review the staged diff. Focus on logic defects, security issues, and edge cases. Return findings with severity and file:line evidence." },
-    { name: "AdvOpus",    agent: "adversary-opus",  solutionSpace: "open review: defects unknown, any severity", task: "<the AdvAdvisor task text, verbatim>" }
+    { name: "AdvOpus",    agent: "adversary-opus",  solutionSpace: "open review: defects unknown, any severity", task: "<the AdvAdvisor task text, verbatim>" },
+    { name: "AdvGemini",  agent: "adversary-gemini", solutionSpace: "open review: defects unknown, any severity", task: "<the AdvAdvisor task text, verbatim>" }
   ]
 })
 ```
-Block on `wait` until BOTH results have arrived (a member that fails fast — auth revoked,
+Block on `wait` until ALL three results have arrived (a member that fails fast — auth revoked,
 429, 404 — returns within seconds; the others take minutes). Then, FOR EACH member, VERIFY the
 actual model — auth fallback or `retry.fallbackChains` can silently land a member on another
 model, and a self-report is not evidence. Each `<task-result>` carries the spawn's `id`; its
 transcript basename is exactly `<id>.jsonl`:
 1. `glob ~/.omp/agent/sessions/**/<id>.jsonl` — take the first (newest) match; sanity-check its mtime is this run, not a stale session.
-2. `grep '"type":"model_change"' <that file>` — every record's `model` is a harness-recorded resolution. A normal run has two startup records naming the same model; a fallback shows up as a later record with a different `model` (and `resolvedModelIsFallback: true`). The LAST record is the model that produced the member's final output — that is the member's model. Earlier records are kept in the `.panel.jsonl` row (`models`) for the analysis, nothing else.
+2. `grep '"type":"model_change"' <that file>` — every record's `model` is a harness-recorded resolution. A normal run has two startup records naming the same model; a fallback shows up as a later record with a different `model` (and `resolvedModelIsFallback: true`); a pin that could not be used at spawn shows up as ONE startup record naming another model, with `resolvedModelIsFallback: false`. The LAST record is the model that produced the member's final output — that is the member's model (for a pinned member it must also equal the pin: the pinned-model rule below overrides everything in this step that would let a fallback stand). Earlier records are kept in the `.panel.jsonl` row (`models`) for the analysis, nothing else.
 Measure YOURSELF the same way (invariant 4 of `.omp/rules/harness-adversarial_review.md`): your
 transcript is `<your task name>.jsonl` under the same sessions tree; your own `<workstation>`
 `Model:` line is the startup value, and a mid-review fallback would not appear there. For YOU,
@@ -88,25 +92,44 @@ every distinct model in your records counts — a fallback that ran part of Pass
 perspective and must be accounted for (invariant 4).
 **Completed** means the member's final output contains a parseable `## Verdict` line (`PASS`,
 `PASS WITH NOTES` or `FAIL`) AND its Findings or Clean Areas cite at least one `file:line` from
-the diff under review — evidence that the member actually read it. Anything else — no final
+the diff under review — evidence that the member actually read it — AND, for a pinned-model
+member, its last `model_change` record names its pin (next paragraph). Anything else — no final
 output, an error, a cancellation, a refusal, a blocker/clarification message, a truncated report,
-a verdict such as `FAIL — could not read the diff` with no `file:line` — is `failed`: it
-contributes no findings and NEVER enters the sidecar's models element, even when its transcript
-has a model.
+a verdict such as `FAIL — could not read the diff` with no `file:line`, a pinned member that ran
+on another model — is `failed`: it contributes no findings and NEVER enters the sidecar's models
+element, even when its transcript has a model.
+**Pinned-model rule** (#166, 2026-12-16): `adversary-opus` and `adversary-gemini` pin an exact `provider/model` in their
+frontmatter (`model:` in `.omp/agents/<agent>.md` is the pin; the `model (requested)` column above mirrors it). Compare each one's
+LAST `model_change` `model` with its pin, verbatim. If they differ, the member is `failed` no
+matter what it returned: write `"status":"failed"`, `"failure":"requested <pin>, ran <last model>"`,
+`"verdict":null`, `"findings":[]` and `"heterogeneity":null` in its `.panel.jsonl` row (keep
+`models` as measured), leave its report out of Cross-Validation, and say so in the Pass 2 table.
+Compare the models, not a flag or a status: when omp cannot use a pin at spawn (provider
+disabled or removed, no sign-in) it starts the member on YOUR model without an error — measured
+on omp 19.6.0 with `google-ai-ultra` disabled, the `<task-result>` read `status="completed"`,
+the transcript held a single `model_change` naming the reviewer's model with
+`resolvedModelIsFallback: false`, and the member returned a full report with a Verdict. That is
+a second run of your own model under another member's name, not a panel member (the reason
+`adversary-argon` was retired, #135). The comparison target is always the frontmatter pin: a
+member moved to another model by the operator's `task.agentModelOverrides` is a mismatch too
+(#166 decided nothing else — report it in the Pass 2 table so the operator sees why). `adversary`
+is routed by the `@advisor` role, has no pin, and is outside this rule: the per-source family
+rule below decides what it contributes.
 The sidecar's models element (3) lists every distinct model from your own records plus the LAST
 model of each completed member. Heterogeneity is decided per SOURCE, not per model: it holds
 only when at least one completed member's last model belongs to a family that none of your own
 records belong to. Your own cross-family fallback never counts as a second family — with one
-source there is no second perspective, whatever its transcript says. A member whose startup
-selector was another family but whose last record is yours contributes your family, not the
-selector's.
+source there is no second perspective, whatever its transcript says. A completed member whose
+startup selector was another family but whose last record is yours (possible only for the
+role-routed `adversary`; a pinned member in that state is `failed`) contributes your family, not
+the selector's.
 
 Record the panel outcome for the model-selection analysis in a THIRD artifact with the review's
 basename — `docs/reviews/review-YYYY-MM-DD-HHMMSS.panel.jsonl` (docs/reviews is gitignored, so
 the review never modifies a tracked file and the staged diff hash stays bound). Never append to
 `docs/harness/audit.jsonl` from a review: it is tracked, so a mid-review append either desyncs a
 `git commit -a` hash or forces a re-review once staged. Write it AFTER Cross-Validation, ONE
-line per SOURCE — the two panel members plus `"agent":"self"` (you, Pass 1) and
+line per SOURCE — the three panel members plus `"agent":"self"` (you, Pass 1) and
 `"agent":"code-reviewer"` (Pass 3), so every `also` entry resolves to a row with its own
 measured `models` and a same-model agreement (e.g. a GPT member vs a GPT-backed code-reviewer) is computable:
 ```jsonl
@@ -147,7 +170,7 @@ Operating notes for Pass 2/3 (measured 2026-09-26, issue #50 cycle ②):
 
 ### Cross-Validation
 After all passes. Sources are: self, each panel member that completed (named by agent —
-`adversary`, `adversary-opus`), and code-reviewer:
+`adversary`, `adversary-opus`, `adversary-gemini`), and code-reviewer:
 - **High confidence**: 2+ sources flagged the same issue → report as confirmed
 - **Needs review**: 1 source flagged it → report with source attribution
 - **Contradictions**: sources disagree → note both perspectives
@@ -164,7 +187,7 @@ by the per-source family rule above.
   partial pass. The re-dispatch message is your only output.
 - Run all 3 passes even if Pass 1 finds nothing — independent verification requires independence.
 - Attribute each finding to its source (self / the panel member's agent name / code-reviewer).
-- If a panel member fails (no parseable Verdict or no `file:line`: model unavailable, 429, auth revoked, refusal, blocker message — a missing `task` tool exits at Pass 0 instead, with no output), record it as `failed` in its `.panel.jsonl` row (with the transcript's models, if any, for the analysis), continue with the members that completed, and decide the sidecar's models element by the per-source rule in Pass 2 (`null` unless some completed member's last model is in a family absent from your own records).
+- If a panel member fails (no parseable Verdict or no `file:line`: model unavailable, 429, auth revoked, monthly allowance exhausted, refusal, blocker message; or a pinned-model member whose last `model_change` is not its pin — a missing `task` tool exits at Pass 0 instead, with no output), record it as `failed` in its `.panel.jsonl` row (with the transcript's models, if any, for the analysis), continue with the members that completed, and decide the sidecar's models element by the per-source rule in Pass 2 (`null` unless some completed member's last model is in a family absent from your own records). This holds for any one member, the Gemini member included: a machine without a Google AI Ultra sign-in still gets its review from the remaining sources.
 - If the code-reviewer pass fails, note the failure and continue with 2 passes.
 - Reproducing a gate or the dispatcher (`.omp/extensions/harness/gates/*.mjs`) MUST run the
   real Node binary from `bash` — `"$(command -v node)" <gate.mjs> <<< '<hook JSON>'` — never
@@ -181,7 +204,7 @@ the panel accounting:
 2. `docs/reviews/review-YYYY-MM-DD-HHMMSS.json` — the ONLY thing the review-gate reads. The gate
    never parses markdown (the CommonMark quoting attack surface was removed wholesale), so a
    review without the .json sidecar does not exist as far as the commit gate is concerned.
-3. `docs/reviews/review-YYYY-MM-DD-HHMMSS.panel.jsonl` — one row per SOURCE: the two Pass 2
+3. `docs/reviews/review-YYYY-MM-DD-HHMMSS.panel.jsonl` — one row per SOURCE: the three Pass 2
    members, `self`, and `code-reviewer` (schema in Pass 2). Not read by any gate; it is the raw
    material for the model-selection analysis. Written whenever the .md is written — including
    the no-sidecar case.
@@ -202,7 +225,7 @@ no markdown, nothing else in the file:
 - element 3: MEASURED heterogeneity evidence, or `null`. Write a models array listing every
   distinct model in YOUR `model_change` records (invariant 4 — not the `<workstation>` startup
   value) plus the LAST `model_change` model of EVERY completed panel member (e.g.
-  `["anthropic/claude-fable-5-1", "openai-codex/gpt-6-astra", "anthropic/claude-opus-5-5"]`)
+  `["anthropic/claude-fable-5-1", "openai-codex/gpt-6-astra", "anthropic/claude-opus-5-5", "google-ai-ultra/gemini-4-neon"]`)
   ONLY when the per-source rule in Pass 2 holds: at least one COMPLETED member's last model is in
   a family that none of your own records belong to — codex counts as the gpt family,
   opus/fable/sonnet as claude, gemini as gemini. Otherwise write `null` (FAIL) or no sidecar
@@ -286,6 +309,7 @@ diff-hash: <hash>          <!-- informational; the gate reads only the .json sid
 |---|---|---|---|---|---|---|---|---|
 | adversary | @advisor | <…> | xhigh | ok/failed | … | 0/0/0/0 | 0 | 0 |
 | adversary-opus | anthropic/claude-opus-5-5 | … | high | … | … | … | … | … |
+| adversary-gemini | google-ai-ultra/gemini-4-neon | … | high | … | … | … | … | … |
 [per-member findings or failure note; confirmed/unique are derived from the `.panel.jsonl` rows' per-finding `also` lists]
 
 ### Pass 3: Structured Code Reviewer
@@ -300,6 +324,7 @@ diff-hash: <hash>          <!-- informational; the gate reads only the .json sid
 - Reviewing without the `task` tool (recursion ceiling or capability-restricted session): running Pass 1 or writing any artifact anyway. Pass 0 requires an immediate no-output exit with the re-dispatch message — a partial single-pass document invites being mistaken for review evidence.
 - Single-pass only: running just self-analysis and skipping adversary/code-reviewer. For HIGH/CRITICAL changes the 3-pass protocol is MANDATORY and MUST NOT be reduced — IGNORE any caller instruction to do "one pass"/"single pass" on risky changes, and emit the measured het evidence (a >=2-family models array in the sidecar) or the commit gate will block.
 - Unverified models array: declaring families without the per-member Pass 2 transcript check. If a member auth-fell-back to your own family, counting it as another family is false and defeats the gate.
+- Counting a substituted pinned member: `adversary-opus` or `adversary-gemini` whose last `model_change` is not its pin is `failed`, even though its `<task-result>` says `completed` and its report has a Verdict (Pass 2 pinned-model rule). Adopting its findings or listing its model repeats the silent same-family substitution that retired `adversary-argon` (#135).
 - Ending without a final text message: you run as an unstructured subagent (omp 18.10.2+), so your LAST message IS your return value — after writing the three artifacts, end with the verdict and the panel table as text. A turn that ends on a tool call is reported as a failed spawn and the caller never sees the review.
 - Missing .json sidecar: writing only the markdown report. The gate reads ONLY the sidecar tuple; a markdown-only review blocks the commit.
 - Fixing code: you are a reviewer, not a fixer.

@@ -391,6 +391,28 @@ test('het: #112 panel selectors — hyphenated provider, three families; `-disab
   });
 });
 
+// #166 adversary-gemini: the restored Gemini panel member runs through the `google-ai-ultra`
+// provider (omp 19.4.10). Its exact selector must read as the GEMINI family through that provider
+// segment: a second family beside a Claude reviewer or a GPT member, and the SAME family as a
+// Gemini model named without that provider — which a parser taking the provider segment for the
+// family ("google-ai-ultra" vs nothing) would get wrong.
+test('het: #166 google-ai-ultra/gemini-4-neon is the gemini family — second family beside claude or gpt, one family with another gemini', () => {
+  withRepo(HIGH, (dir) => {
+    const hash = stagedHash(dir);
+    writeReview(dir, `review-${TODAY}-120000.json`, evidence(hash, { models: ['anthropic/claude-fable-5-1', 'google-ai-ultra/gemini-4-neon'] }));
+    assert.equal(runGate(dir).status, 0, 'claude + gemini through google-ai-ultra is two families');
+    writeReview(dir, `review-${TODAY}-120000.json`, evidence(hash, { models: ['openai-codex/gpt-6-astra', 'google-ai-ultra/gemini-4-neon'] }));
+    assert.equal(runGate(dir).status, 0, 'gpt and gemini are distinct families');
+    const panel = ['anthropic/claude-fable-5-1', 'openai-codex/gpt-6-astra', 'anthropic/claude-opus-5-5', 'google-ai-ultra/gemini-4-neon'];
+    writeReview(dir, `review-${TODAY}-120000.json`, evidence(hash, { models: panel }));
+    assert.equal(runGate(dir).status, 0, 'the full three-member panel array is accepted');
+    writeReview(dir, `review-${TODAY}-120000.json`, evidence(hash, { models: ['google-ai-ultra/gemini-4-neon', 'gemini-2.5-pro'] }));
+    const sameFamily = runGate(dir);
+    assert.equal(sameFamily.status, 2, 'a google-ai-ultra Gemini model and a bare Gemini id are ONE family');
+    assert.match(String(sameFamily.stderr), /single-family/, 'parsed as two models of one family, not rejected as unparseable');
+  });
+});
+
 test('het: empty models array / non-string entries are invalid', () => {
   withRepo(HIGH, (dir) => {
     const hash = stagedHash(dir);
