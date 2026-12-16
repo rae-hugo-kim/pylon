@@ -1,5 +1,6 @@
 name: adversary-gemini-restore-166
-status: approved
+status: done
+completed: 2026-12-16
 version: 1
 task_id: "20261216-091530-a66e"
 # gh-loop worker Stage 2에 따라 이슈 #166 본문(배경, 결정, 근거, 범위 1~6, AC 6개, 비범위, 확인 문장, 제약)과
