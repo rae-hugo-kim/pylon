@@ -40,12 +40,13 @@ node .omp/skills/harness-friction/scripts/friction.mjs range
 ```bash
 OUT=$(mktemp -d)
 node .omp/skills/harness-friction/scripts/friction.mjs releases --out "$OUT/releases.json"
-# 구간 18.11.1 → 18.18.6: 릴리스 26개 / 읽은 수 26개 -> …/releases.json
+# 구간 19.4.11 → 19.5.1: 릴리스 2개 / 읽은 수 2개 -> …/releases.json
+# 큐레이션 불릿 139개: v19.5.0 73 · v19.5.1 66
 ```
 
-`gh release list -R can1357/oh-my-pi`에서 기준 초과·대상 이하의 정식 릴리스(초안·프리릴리스 제외)를 고르고 `gh release view`로 본문을 전부 받습니다. 하나라도 못 받으면 실패하고 못 받은 태그를 알립니다. 출력 줄의 두 수를 보고서 머리말에 그대로 옮깁니다.
+`gh release list -R can1357/oh-my-pi`에서 기준 초과·대상 이하의 정식 릴리스(초안·프리릴리스 제외)를 고르고 `gh release view`로 본문을 전부 받습니다. 하나라도 못 받으면 실패하고 못 받은 태그를 알립니다. 첫 줄의 두 수와 둘째 줄의 큐레이션 불릿 합을 보고서 머리말에 그대로 옮깁니다. 불릿 수는 릴리스 본문에서 `What's Changed` 제목 앞까지의 `- ` 줄을 센 값이고, `releases.json`에도 릴리스마다 `bullets`, 합은 `bullets_total`로 실립니다.
 
-본문이 길면(2026-11-13 구간은 26개, 큐레이션 절만 50만 자) 릴리스를 몇 묶음으로 나눠 `scout` 에이전트에게 읽히고 묶음마다 읽은 릴리스·불릿 수를 보고받아 합산합니다. 읽을 곳은 패키지 절(`## @oh-my-pi/<pkg>` 아래 `### Added / Changed / Fixed / Removed / Breaking Changes`)이고, `What's Changed`·`New Contributors`는 PR 목록이라 뺍니다. 대조 축과 보고 형식은 `references/harness-surface.md`를 그대로 건넵니다.
+본문이 길면(2026-11-13 구간은 26개, 큐레이션 절만 50만 자) 릴리스를 몇 묶음으로 나눠 `scout` 에이전트에게 읽히고, 묶음마다 읽은 릴리스·불릿 수를 보고받아 그 묶음 릴리스들의 `bullets` 합과 대조합니다. 기준은 스크립트가 낸 수이고(2026-12-12 감사에서 손 집계가 두 릴리스에서 1씩 어긋났습니다), 어긋난 묶음은 다시 읽힙니다. 읽을 곳은 패키지 절(`## @oh-my-pi/<pkg>` 아래 `### Added / Changed / Fixed / Removed / Breaking Changes`)이고, `What's Changed`·`New Contributors`는 PR 목록이라 뺍니다. 대조 축과 보고 형식은 `references/harness-surface.md`를 그대로 건넵니다.
 
 ### 3. 대조 축
 
@@ -63,8 +64,8 @@ node .omp/skills/harness-friction/scripts/friction.mjs releases --out "$OUT/rele
 node .omp/skills/harness-friction/scripts/friction.mjs models --releases-json "$OUT/releases.json"
 ```
 
-- `.omp/agents/*.md`의 frontmatter `model:` — 고정값(`anthropic/claude-opus-5-5` 같은 `provider/model`)은 `omp models --kind all --json` 카탈로그에서 해석돼야 하고 채팅 모델이어야 합니다. 스칼라·인라인 리스트·YAML 블록 리스트·블록 스칼라(`|`, `>-`)를 읽고 ` # 주석`은 값이 아니며, `:off`~`:inherit`의 thinking 접미는 벗깁니다. 롤 참조(`@advisor`, `["@task", "@default"]`)는 고정값이 아니므로 지적하지 않고, `modelRoles`가 가리키는 대상을 참고로 적습니다.
-- `.omp/rules/*.md`·`AGENTS.md` 본문(`RULE-MODEL`)과 에이전트 본문(`AGENT-PROSE` — frontmatter 아래 표·스폰 예시)의 백틱 안 `provider/model[:level]` — 스크립트에 박힌 프로바이더 목록(`KNOWN_PROVIDERS`, omp가 실어 온 프로바이더 id)과 카탈로그·에이전트·`modelRoles`가 아는 프로바이더만 모델 참조로 봅니다(리포 경로·태그는 걸리지 않습니다). 은퇴한 프로바이더를 규칙만 언급해도 잡히도록 목록이 바닥을 깝니다.
+- `.omp/agents/*.md`의 frontmatter `model:` — 고정값(`anthropic/claude-opus-5-5` 같은 `provider/model`)은 `omp models --kind all --json` 카탈로그에서 해석돼야 하고 채팅 모델이어야 합니다. 스칼라·인라인 리스트·YAML 블록 리스트·블록 스칼라(`|`, `>-`)를 읽고 ` # 주석`은 값이 아니며, 셀렉터 접미는 벗깁니다 — thinking 레벨(`:off`~`:inherit`, `:persistent` 포함) 하나와 서비스 티어(`:fast`·`:ultrafast`·`:slow`·`:std`) 하나이고 순서는 무관합니다(`:high:fast`). 그 밖의 콜론 뒤 문자열은 모델 id의 일부로 봅니다. 롤 참조(`@advisor`, `["@task", "@default"]`)는 고정값이 아니므로 지적하지 않고, `modelRoles`가 가리키는 대상을 참고로 적습니다.
+- `.omp/rules/*.md`·`AGENTS.md` 본문(`RULE-MODEL`)과 에이전트 본문(`AGENT-PROSE` — frontmatter 아래 표·스폰 예시)의 백틱 안 `provider/model` — 뒤에 붙은 접미는 한 단어면 무엇이든, 두 단어면 thinking 레벨과 서비스 티어의 쌍(`:high:fast`, 순서 무관)일 때만 읽고 버립니다. 스크립트에 박힌 프로바이더 목록(`KNOWN_PROVIDERS`, omp가 실어 온 프로바이더 id)과 카탈로그·에이전트·`modelRoles`가 아는 프로바이더만 모델 참조로 봅니다(리포 경로·태그는 걸리지 않습니다). 은퇴한 프로바이더를 규칙만 언급해도 잡히도록 목록이 바닥을 깝니다.
 - 호스트 `modelRoles`는 리포 산출물이 아니라 참고 표로만 냅니다(예: `vision` 롤이 중지된 프로바이더를 가리켜도 지적이 아닙니다).
 - 지적마다 `파일:줄`·참조·사유(`provider-missing`·`model-missing`·`not-chat`)를 내고, `--releases-json`이 있으면 그 프로바이더를 중지·제거한다고 적힌 구간 릴리스 불릿을 인용합니다. 이것이 "어느 릴리스가 원인인가"의 1차 근거입니다.
 
@@ -100,11 +101,12 @@ node .omp/skills/harness-friction/scripts/friction.mjs baseline --set 18.18.6 --
 node --test .omp/extensions/harness/tests/harness-friction.test.mjs
 ```
 
-픽스처로 생존 검사(해석 안 되는 고정값 지적, 해석되는 고정값·롤 참조 비지적, 비채팅 kind, 릴리스 인용), 구간 계산, 기준 갱신, CLI를 확인합니다.
+픽스처로 생존 검사(해석 안 되는 고정값 지적, 해석되는 고정값·롤 참조 비지적, 비채팅 kind, 셀렉터 접미, 프로바이더 바닥 목록, 릴리스 인용), 구간 계산, 릴리스별 큐레이션 불릿 수, 기준 갱신, CLI를 확인합니다.
 
 ## 한계
 
 - 릴리스 노트에 적히지 않은 변경은 잡지 못합니다. 렌더된 시스템 프롬프트 diff나 `harness-check --smoke` 같은 실행 기반 대조는 이 스킬 밖입니다(#31).
 - 생존 검사는 카탈로그 존재만 봅니다. 로그인·쿼터·요청 거부는 실제 호출에서야 드러나므로 `rule://harness-adversarial_review`의 디스패치 전 프로브가 따로 필요합니다.
+- 서비스 티어 접미는 omp가 `--model`·`/model`·`/switch`·`^` 멘션의 셀렉터에서만 적용합니다. 에이전트 `model:` 값이나 `modelRoles` 대상에 붙은 티어는 omp가 "Invalid thinking level" 경고와 함께 버리고(함께 적힌 thinking 레벨도 버립니다) 앞의 모델로 실행하므로(omp 19.6.0 소스 `parseModelPatternInPool`), 생존 검사는 그 모델을 해석된 것으로 보고 티어와 레벨이 적용되지 않는다는 사실은 알리지 않습니다. omp는 다른 무효 접미(`:turbo`)도 같은 방식으로 버리지만, 스크립트는 문서화된 접미만 벗기므로 그런 참조는 `model-missing`으로 냅니다.
 - 규칙 본문의 모델 id는 백틱으로 감싼 `provider/model` 형태만 봅니다. 산문 속 모델 이름("Argon", "opus")은 사람이 읽어야 합니다.
 - 판정은 사람(에이전트)의 읽기에 기대므로 재현율은 읽은 사람의 축 이해에 달려 있습니다 — `references/harness-surface.md`가 그 축을 고정합니다.
