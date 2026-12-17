@@ -1,5 +1,6 @@
 name: bash-input-cwd-async-removal-161
-status: approved
+status: done
+completed: 2026-12-17
 version: 1
 task_id: "20261217-063933-2fb6"
 # gh-loop worker Stage 2에 따라 이슈 #161 본문(배경, 근거, 범위 1~4, 비범위, AC 3개, 확인 문장)과 사용자 결정
