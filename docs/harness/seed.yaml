@@ -1,82 +1,72 @@
-name: adversary-gemini-restore-166
-status: done
-completed: 2026-12-16
+name: bash-input-cwd-async-removal-161
+status: approved
 version: 1
-task_id: "20261216-091530-a66e"
-# gh-loop worker Stage 2에 따라 이슈 #166 본문(배경, 결정, 근거, 범위 1~6, AC 6개, 비범위, 확인 문장, 제약)과
-# 결정 댓글(2026-12-16 "세션에서 직접 결정함", nonce 1797410335-1052 — 선택지 1을 고정 모델 멤버 전체에 적용)을
-# 명세로 삼습니다. 이슈 본문과 그 댓글이 사용자 승인 명세이므로 처음부터 approved로 씁니다. AC7은 그 결정이 더한
-# 요구입니다. 직전 완료 seed(friction-audit-baseline-162)는 git 이력에 보존합니다.
+task_id: "20261217-063933-2fb6"
+# gh-loop worker Stage 2에 따라 이슈 #161 본문(배경, 근거, 범위 1~4, 비범위, AC 3개, 확인 문장)과 사용자 결정
+# 댓글(2026-12-17 "dispatch 전 사용자 결정 — 18.x 호환 분기", issuecomment-7797240820,
+# session-decision:pre-dispatch-161 — 호환 분기 없이 지우고 omp 19.4.10 이상만 지원하며, 기준 버전과 영향을 계약
+# 문서와 CHANGELOG에 적음)을 명세로 삼습니다. 이슈 본문과 그 댓글이 사용자 승인 명세이므로 처음부터 approved로
+# 씁니다. AC4는 그 결정이 더한 요구입니다. 직전 완료 seed(adversary-gemini-restore-166)는 git 이력에 보존합니다.
 goal: >
-  #166: Pass 2 adversary 패널의 세 번째 멤버(gemini 계열)를 `adversary-gemini`(`google-ai-ultra/gemini-4-neon`,
-  thinking `high`)로 되살려 패널을 상시 3인으로 돌립니다(#135 퇴역의 역방향, 재검토 트리거 충족). 범위 1의 실측에서
-  프로바이더를 쓸 수 없는 고정 모델 멤버가 에러 없이 부모 모델로 대체돼 완주하는 것이 재현됐으므로, 사용자 결정에 따라
-  고정 모델 멤버(`adversary-opus`·`adversary-gemini`)의 실측 모델이 고정값과 다르면 reviewer가 그 멤버를 `failed`로
-  기록하는 규칙을 함께 넣습니다.
+  #161: omp `19.3.0`이 bash 도구의 `cwd` 입력을, `19.4.10`이 `async` 입력과 `async.enabled`·`bash.autoBackground.*`·
+  `eval.autoBackground.*` 설정을 없앴습니다. `.omp/extensions/harness/index.ts`에서 그 두 입력을 읽는 분기와 주석을
+  지우고, 그 값을 받던 쪽(`crossRepoBashVerdict`의 `toolCwd`, destructive-guard payload의 `cwd`·`async`)을 함께
+  정리합니다. 통합 계약 문서의 해당 서술을 19.x 실측으로 다시 쓰고, `async-bash-wiring.test.mjs`를 두 결과
+  형태(60초 전경 창 이관, `cmd &`)로 갱신합니다. 사용자 결정에 따라 호환 분기는 두지 않고 지원 기준을 omp `19.4.10`
+  이상으로 적습니다.
 constraints:
-  - "범위 1의 실측 세 가지(완주와 한도 소모, 프로바이더를 쓸 수 없을 때의 종료 형태, 계열 판정)는 설계·구현보다 먼저 했고 결과를 PR에 적습니다."
-  - "게이트 로직은 고치지 않습니다. `review-gate`의 계열 판정은 테스트로 고정만 합니다."
-  - "`adversary-gemini.md`와 `adversary-opus.md`의 frontmatter 아래 본문은 `adversary.md`와 바이트 동일해야 합니다."
-  - "`AGENTS.md`를 바꾸면 `claudedocs/CLAUDEKR.md`를 같은 변경에서 맞추고, `source_commit_hash` 재스탬프는 `AGENTS.md`를 건드리지 않는 후속 커밋으로 합니다."
-  - "고정 모델 불일치 규칙의 대상은 frontmatter `model`이 고정값인 멤버 전체(지금은 `adversary-opus`·`adversary-gemini`)이고, 롤 참조 멤버 `adversary`(`@advisor`)는 대상이 아닙니다."
-  - "Ultra 월 한도는 계정 전체가 공유합니다. 실측과 리뷰 라운드 전후의 `omp usage` 값을 PR에 적고, 한 라운드에 5%p 이상 줄면 라운드를 더 돌리기 전에 결정 요청으로 묻습니다."
-  - "확인 문장(이 diff의 reviewer 3-pass `.panel.jsonl`에 adversary 멤버 3명, `adversary-gemini` 행의 실측 모델이 `google-ai-ultra/gemini-4-neon`)은 코드 커밋 앞의 리뷰 라운드에서 재고 PR에 적습니다. 3인 패널이 실제로 돌지 않았으면 돌았다고 적지 않고 결정 요청으로 묻습니다."
-  - "호스트 설정(`~/.omp`, `modelRoles`)을 고치지 않고 로그아웃하지 않습니다. 재현은 격리된 `--config` 오버레이로만 합니다."
+  - "호환 분기를 두지 않습니다(사용자 결정 2026-12-17). 지원 기준 버전(omp 19.4.10 이상)과 그 미만에서의 영향을 계약 문서와 CHANGELOG에 적습니다."
+  - "선두 리터럴 `cd <dir>` 모델(`shellWriteTargets`·`verificationCwd`·`commitTargetDir`의 cwd 추적)은 바꾸지 않습니다."
+  - "`details.async.state === \"running\"` 가드(#40)는 그대로 둡니다 — 60초 전경 창 이관 결과가 같은 형태로 옵니다."
+  - "계약 문서의 줄 번호는 이슈 작성 시점(2026-12-12) 기준이므로 현재 위치는 grep으로 다시 찾습니다."
+  - "코드 변경은 테스트 먼저(RED → GREEN)로 하고, 코드 커밋 앞에 reviewer 3-pass를 돌립니다(risk high)."
   - "버전 범프·태그·머지·force-push는 하지 않습니다."
 acceptance_criteria:
   - id: AC1
-    title: "범위 1의 세 실측 결과(완주 여부와 한도 소모, 프로바이더를 쓸 수 없을 때의 종료 형태, 계열 판정)가 PR에 적혀 있습니다."
+    title: "`.omp/extensions/harness/index.ts`에 `event.input?.cwd`·`event.input?.async` 참조가 0건입니다(이슈의 grep 명령 기준. 사용자 결정에 따라 18.x 호환 예외 경로는 쓰지 않습니다)."
   - id: AC2
-    title: "`.omp/agents/adversary-gemini.md`가 있고 frontmatter 아래 본문이 `adversary.md`와 바이트 동일합니다. `adversary-opus.md`도 여전히 동일합니다."
+    title: "계약 문서의 백그라운드 절(이슈 작성 시점 `:113`)이 `bash.autoBackground.*`를 처방하지 않고 19.5.1 실측 형태를 인용합니다."
   - id: AC3
-    title: "`reviewer.md`, 규칙 3개, `harness-check` 스킬, `harness-surface.md`, `AGENTS.md`, `claudedocs/CLAUDEKR.md`가 6종 에이전트와 3인 패널로 일치하고, 옛 서술이 날짜 박힌 이력 문장 밖에는 남아 있지 않습니다."
+    title: "`node --test .omp/extensions/harness/tests/async-bash-wiring.test.mjs`가 두 결과 형태(60초 이관, `cmd &`)를 포함해 통과합니다."
   - id: AC4
-    title: "`scripts/harness-sync.sh` 목록에 `adversary-gemini.md`가 있고, `review-gate`가 `google-ai-ultra/gemini-4-neon`을 gemini 계열로 판정하는 테스트가 있습니다."
-  - id: AC5
-    title: "`node .omp/skills/harness-friction/scripts/friction.mjs models`가 새 에이전트에 `AGENT-MODEL`·`AGENT-PROSE` 지적을 내지 않습니다."
-  - id: AC6
-    title: "`node --test .omp/extensions/harness/tests/*.test.mjs`와 `node scripts/docs-drift`가 통과합니다."
-  - id: AC7
-    title: "고정 모델 멤버의 마지막 `model_change`가 고정값과 다르면 reviewer가 그 멤버를 `failed`로 기록하는 규칙이 `reviewer.md`와 규칙 문서에 있고, 격리 오버레이 실측에서 대체된 멤버가 `.panel.jsonl`에 `failed`로 남으며 사이드카 models 배열에 완료 멤버로 들어가지 않습니다."
+    title: "계약 문서와 CHANGELOG에 지원 기준 버전(omp 19.4.10 이상)과 그 미만 버전에서의 영향이 적혀 있습니다(사용자 결정 2026-12-17)."
 out_of_scope:
-  - "`@advisor` 롤, `code-reviewer`(Pass 3) 모델, `modelRoles` 변경."
-  - "`friction.mjs`의 `KNOWN_PROVIDERS` — `google-ai-ultra`는 #162에서 이미 들어갔습니다."
-  - "`scripts/harness-sync.sh`의 파일 단위 퇴역 메커니즘, 소비 리포의 실제 동기화."
-  - "`adversary-opus`의 거취, 패널 인원 재평가."
-  - "구글 약관 판단."
-  - "`review-gate` 등 게이트 로직 변경, 고정 모델 불일치 규칙의 기계 강제."
-  - "롤 참조 멤버 `adversary`를 롤이 가리키는 모델과 비교하는 일(결정에 들어 있지 않습니다)."
-  - "`.omp/rules/harness-agent_routing.md:42`의 `openai-codex/gpt-5.6-sol` 지적(#110)."
+  - "named service(`name:`) 결과의 라우팅(#45)."
+  - "cross-repo 가드의 `cd` 모델 변경(#156)."
+  - "19.x보다 낮은 omp 지원 여부를 새로 정하는 일 — 2026-12-17 사용자 결정으로 닫혔고 다시 묻지 않습니다."
+  - "`event.input.env` 리더 — omp 19.6.0 문서(`omp://tools/bash.md`)는 `env` 입력도 없다고 적지만 이슈 범위는 `cwd`·`async`입니다."
+  - "`&`로 띄운 검증 명령의 breadcrumb을 `PENDING`으로 바꾸는 구현(범위 4는 선택 항목이며, 검토 결과와 이유만 계약 문서에 적습니다)."
+  - "계약 문서의 `index.ts:<줄>` 인용 가운데 이 변경 전부터 어긋나 있던 것."
 assumptions:
-  - "실측 환경은 omp 19.6.0, 이 호스트, 2026-12-16입니다. 프로브는 이 브랜치의 로컬 클론(`/tmp/ghloop166-probe/repo`)에서 `omp -p`로 돌렸습니다."
-  - "고정값과의 비교는 멤버 트랜스크립트의 **마지막** `model_change`로 합니다 — 결정 요청의 선택지 1 문구이고, 기존 규칙이 멤버의 모델을 마지막 레코드로 정의하는 것과 같습니다."
-  - "`scripts/harness-sync.sh`의 에이전트 블록은 주석 줄 포함 227-233입니다. 규칙 문서의 옛 줄 참조(`216-221`)와 `harness-code_review_policy.md`의 `reviewer.md` 줄 참조는 #135 커밋(`cac4eaf`)이 고친 자리와 같아 함께 현재 줄로 맞춥니다."
-  - "`adversary.md` 본문의 `the other panel member`를 `members`로 되돌립니다(`cac4eaf`의 역방향 — 미러 두 개에 같은 바이트로 반영)."
+  - "실측 환경은 omp 19.6.0, 이 호스트, 2026-12-17입니다. 캡처 확장을 실은 `omp -p --no-session --no-extensions -e <capture.ts> --tools=bash`를 `/tmp/ghloop161-probe/`의 빈 디렉터리에서 돌렸고, 어댑터 스모크는 이 워크트리에서 돌렸습니다."
+  - "이슈의 19.5.1 실측(2026-12-12)은 사용자가 보고한 사실로 두고, 19.6.0에서 같은 형태를 다시 쟀습니다."
+  - "omp는 스키마에 없는 입력 키를 확장 이벤트의 `event.input`에 그대로 싣습니다(19.6.0 실측). 그래서 `cwd`·`async` 리더는 지원 버전에서도 판정을 어긋나게 할 수 있었고, 그 동작을 테스트의 RED로 삼습니다."
 risks:
-  - "고정 모델 불일치 규칙은 reviewer(LLM)가 수행하는 프롬프트 수준 규칙입니다. reviewer가 비교를 빠뜨리면 대체된 멤버가 완료로 남을 수 있고, 그 경우에도 게이트는 실측 모델의 계열만 세므로 거짓 이종 증거는 생기지 않습니다."
-  - "Ultra 로그인이 없는 머신에서는 리뷰마다 대체된 멤버의 실행 1회분(실측 3분 32초)이 버려집니다. 사전 스킵은 이 결정의 범위가 아닙니다."
-  - "월 한도 소진 상태와 로그인이 전혀 없는 프로필의 서브에이전트 경로는 재현하지 못했습니다(릴리스 노트와 omp 문서 인용으로 대신)."
-  - "`adversary-opus`도 규칙의 대상이라, 호스트 `retry.fallbackChains`로 다른 모델에 내려앉아 끝난 opus 멤버의 finding은 이제 채택되지 않습니다."
+  - "omp 19.3.0 미만에서는 `cwd` 입력으로 다른 리포에 커밋·푸시하는 호출을 cross-repo 가드가 세션 리포로 판정해 막지 않고, 그 `cwd`로 돌린 검증의 PASS/FAIL이 세션 워크트리에 기록됩니다(사용자가 받아들인 영향, 문서에 기재)."
+  - "`pty: true`가 60초 이관을 피한다는 처방은 헤드리스 세션 1회 실측(`[pty unavailable; ran without]`)과 omp 문서에 근거합니다. UI 세션의 실제 PTY 경로는 재지 않았습니다."
+  - "`cmd &`로 띄운 검증은 exit 0이면 breadcrumb에 `PASS`로 남습니다(backpressure에는 기록되지 않습니다). `gh-loop-detect`의 FAIL 뒤 PASS 제외 규칙이 이 breadcrumb을 읽습니다."
 references:
-  - path: https://github.com/rae-hugo-kim/pylon/issues/166
-    reason: 명세(배경·결정·근거·범위 1~6·AC·비범위·확인 문장·제약), 실측 결과와 결정 요청 댓글, 세션 직접 결정 댓글
-  - path: .omp/agents/reviewer.md
-    reason: "Pass 2 패널 절(3인 표·스폰 템플릿·Completed·Pinned-model rule), Cross-Validation, Constraints의 멤버 실패 처리, 산출물·보고 템플릿"
-  - path: .omp/agents/adversary-gemini.md
-    reason: "새 멤버 — frontmatter + `adversary.md` 미러 본문"
-  - path: .omp/rules/harness-agent_routing.md
-    reason: "에이전트 6종, adversary 모델 선택(주 경로 `@advisor` + gemini), 패널 절(복원 근거·고정 모델 불일치)"
-  - path: .omp/rules/harness-adversarial_review.md
-    reason: "불변식 1(완료 정의)·5(라우팅 프로브), 패널 3명"
+  - path: https://github.com/rae-hugo-kim/pylon/issues/161
+    reason: "명세(배경·근거·범위 1~4·비범위·AC·확인 문장)와 사용자 결정 댓글(issuecomment-7797240820)"
+  - path: docs/handoff/handoff_2026-12-12_omp-19-5-1-friction-audit.md
+    reason: "출처 — 2026-12-12 마찰 감사 §2 D1"
+  - path: .omp/extensions/harness/index.ts
+    reason: "`snapshotHead`, bash `tool_call`의 payload·cross-repo 가드 호출, bash `tool_result`의 이관 가드·검증 귀속"
+  - path: .omp/extensions/harness/gates/cross-repo.mjs
+    reason: "`crossRepoBashVerdict`의 `toolCwd` 인자"
   - path: .omp/rules/harness-harness_integration_contract.md
-    reason: "에이전트 6종·3인 패널·sync 줄 참조"
-  - path: .omp/extensions/harness/tests/review-gate.test.mjs
-    reason: "`google-ai-ultra/gemini-4-neon` 계열 판정 테스트"
-  - path: scripts/harness-sync.sh
-    reason: "에이전트 화이트리스트"
+    reason: "cross-repo 가드 서술, #149 잔존면, #58 대상 워크트리·정적 경계, 백그라운드 절, 커밋 착지 절, 지원 버전 절"
+  - path: .omp/extensions/harness/tests/async-bash-wiring.test.mjs
+    reason: "두 결과 형태의 핸들러 구동 테스트"
+  - path: .omp/extensions/harness/tests/backpressure-roots.test.mjs
+    reason: "`cwd` 입력에 기대던 귀속 테스트를 선행 `cd`로 옮김, 남은 `cwd` 키 무시"
+  - path: .omp/extensions/harness/tests/commit-landed-handlers.test.mjs
+    reason: "(g) 이관 픽스처, (p) 남은 `cwd`·`async` 키와 스냅샷"
+  - path: .omp/extensions/harness/tests/cross-repo.test.mjs
+    reason: "`toolCwd` 인자 제거, 남은 `cwd` 키가 가드를 움직이지 않음"
 estimate:
   risk: high
-  files: 15
+  files: 8
   depth: high
   model: anthropic/claude-fable-5-2
   effort: high
