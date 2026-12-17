@@ -9,11 +9,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadHarness, ctxFor } from './helpers/harness-handlers.mjs';
-import { skipUnless } from './helpers/capabilities.mjs';
 
 const { handlers } = await loadHarness();
 const toolCall = handlers.tool_call[0];
@@ -143,13 +142,13 @@ test('(f2) `cd B && git commit` is judged in B (#111 F8): a landed commit carrie
   });
 });
 
-test('(g) a background-start result drops the snapshot and records PENDING', async () => {
+test('(g) a 60s-handoff result (details.async.state "running") drops the snapshot and records PENDING', async () => {
   await withRoot(async (root) => {
     const a = repo(root, 'A');
     const ctx = ctxFor(a);
     const toolCallId = 'bg-1';
     await toolCall({ toolName: 'bash', toolCallId, input: { command: 'git commit -m x' } }, ctx);
-    const patch = await toolResult({ toolName: 'bash', toolCallId, input: { command: 'git commit -m x' }, content: [], details: { async: { state: 'running', jobId: 'j' } }, isError: false }, ctx);
+    const patch = await toolResult({ toolName: 'bash', toolCallId, input: { command: 'git commit -m x' }, content: [], details: { async: { state: 'running', jobId: 'git-1', type: 'bash' }, timeoutSeconds: 300 }, isError: false }, ctx);
     assert.equal(patch, undefined);
     assert.equal(breadcrumbs(a).at(-1).result, 'PENDING');
   });
@@ -316,20 +315,20 @@ test('(s) snapshot lines expired under us while an OLDER reachable commit line s
 });
 
 
-test('(p) bash cwd input through a symlink with .. (cwd: A/link/..) targets the physical repo', { skip: skipUnless('symlink') }, async () => {
+test('(p) leftover `cwd` / `async` inputs neither retarget nor skip the snapshot: the commit is judged in the session repo (#161)', async () => {
   await withRoot(async (root) => {
     const a = repo(root, 'A');
     const b = repo(root, 'B');
-    mkdirSync(join(b, 'inner'));
-    symlinkSync(join(b, 'inner'), join(a, 'link'));
     const ctx = ctxFor(a);
-    const toolCallId = 'cwd-1';
-    // The shell would cd into A/link/.. = B (physical), so the commit lands in B.
-    await toolCall({ toolName: 'bash', toolCallId, input: { command: 'git commit --allow-empty -m x', cwd: 'link/..' } }, ctx);
-    git(b, 'commit', '-q', '--allow-empty', '-m', 'x');
-    await toolResult({ toolName: 'bash', toolCallId, input: { command: 'git commit --allow-empty -m x', cwd: 'link/..' }, content: [], details: {}, isError: false }, ctx);
+    const toolCallId = 'stray-1';
+    // omp >=19.4.10 passes unknown input keys through to the event and still runs the command
+    // in the session directory, in the foreground (measured 2026-12-17 on 19.6.0).
+    const input = { command: 'git commit --allow-empty -m x', cwd: b, async: true };
+    await toolCall({ toolName: 'bash', toolCallId, input }, ctx);
+    git(a, 'commit', '-q', '--allow-empty', '-m', 'x');
+    await toolResult({ toolName: 'bash', toolCallId, input, content: [], details: {}, isError: false }, ctx);
     const last = breadcrumbs(a).filter((e) => e.kind === 'commit').at(-1);
-    assert.equal(last.hash, git(b, 'rev-parse', '--short', 'HEAD'));
+    assert.equal(last.hash, git(a, 'rev-parse', '--short', 'HEAD'));
   });
 });
 
