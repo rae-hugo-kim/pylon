@@ -321,8 +321,9 @@ test('(p) leftover `cwd` / `async` inputs neither retarget nor skip the snapshot
     const b = repo(root, 'B');
     const ctx = ctxFor(a);
     const toolCallId = 'stray-1';
-    // omp >=19.4.10 passes unknown input keys through to the event and still runs the command
-    // in the session directory, in the foreground (measured 2026-12-17 on 19.6.0).
+    // omp >=19.4.10 passes unknown input keys through to the event and runs the command in the
+    // session directory (measured 2026-12-17 on 19.6.0 with `cwd: "/tmp"`, `async: "true"` — the
+    // model sent a string; the reader this test guards against keyed on the boolean `true`).
     const input = { command: 'git commit --allow-empty -m x', cwd: b, async: true };
     await toolCall({ toolName: 'bash', toolCallId, input }, ctx);
     git(a, 'commit', '-q', '--allow-empty', '-m', 'x');

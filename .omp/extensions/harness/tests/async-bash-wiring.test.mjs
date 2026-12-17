@@ -40,7 +40,9 @@ const backgroundJobs = (label) => ({
 function repo(t) {
   const dir = mkdtempReal('async-bash-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const init = spawnSync('git', ['init', '-q'], { cwd: dir, encoding: 'utf8' });
+  // No inherited GIT_* (a hook or `git bisect run` exports GIT_DIR): the fixture must be its own repo.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  const init = spawnSync('git', ['init', '-q'], { cwd: dir, env, encoding: 'utf8' });
   assert.equal(init.status, 0, init.stderr);
   return dir;
 }
@@ -78,4 +80,7 @@ test('`cmd &` (details.backgroundJobs, no details.async): a line that background
     await bash(dir, command, backgroundJobs(command.split(' &')[0]));
     assert.deepEqual(verdictState(dir), before, `${command} returned while a job was still running: the FAIL stands`);
   }
+  // The failure side too: the exit of `./server & npm test` is not recorded either.
+  await bash(dir, './server & npm test', { ...backgroundJobs('./server'), exitCode: 1 });
+  assert.deepEqual(verdictState(dir), before, 'a failing line that backgrounds work does not replace the recorded FAIL');
 });

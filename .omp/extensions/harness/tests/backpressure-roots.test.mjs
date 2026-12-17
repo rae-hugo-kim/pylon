@@ -258,8 +258,9 @@ test('CDPATH makes relative cd unknown but cannot retarget an absolute cd', asyn
 });
 
 test('quoted and escaped literal cd paths keep expansion-looking filename characters', async (t) => {
-  const { root, A } = fixture(t);
-  seed(A, 'PASS');
+  // The session is `root` (not a repo): the relative operand resolves against it, and no
+  // verdict may be recorded for the session directory itself.
+  const { root } = fixture(t);
   for (const [name, operand] of [
     ['B[1]', "'B[1]'"], ['B[1]', 'B\\[1\\]'], ['B$cash', "'B$cash'"], ['-B', "-- '-B'"],
   ]) {
@@ -270,7 +271,7 @@ test('quoted and escaped literal cd paths keep expansion-looking filename charac
     assert.equal(status(B), 'FAIL', operand);
     await bash(root, input);
     assert.equal(status(B), 'PASS', operand);
-    assert.equal(status(A), 'PASS');
+    assert.equal(status(root), null, operand);
   }
 });
 
