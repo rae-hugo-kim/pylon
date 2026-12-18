@@ -1,5 +1,6 @@
 name: omp-19x-measurements-163
-status: approved
+status: done
+completed: 2026-12-18
 version: 1
 task_id: "20261218-103725-b4b7"
 # gh-loop worker Stage 2에 따라 이슈 #163 본문(배경, 실측 항목 U1~U5, 범위, 비범위, AC 3개, 확인 문장)과 사용자 결정
