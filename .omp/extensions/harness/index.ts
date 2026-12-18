@@ -19,7 +19,7 @@
 //   PostToolUse Bash (landed git commit) -> tool_result bash   : harness-version-check (1h window; drift appended to result) + cycle-boundary note
 //   BeforeAgentStart -> before_agent_start                      : harness-version-check (1h window; agent-facing reminder) + kickoff-detector
 //   PostToolUseFailure Bash  -> tool_result bash (isError)      : backpressure-failure-tracker
-//   (none)      Bash (background start, details.async.state "running") : breadcrumb PENDING only — no verdict, no tracker (#40)
+//   (none)      Bash (60s-window handoff, details.async.state "running") : breadcrumb PENDING only — no verdict, no tracker (#40)
 //   PostToolUse Edit|Write   -> tool_result edit|write|ast_edit|resolve : mutationRoute -> write-tracker + backpressure-invalidator + mermaid-check
 //     (an ast_edit result — nested in bash or top-level — is a staged preview (invalidate only) or a direct apply;
 //      a top-level resolve result (bash inactive) is the apply of a staged ast_edit)
@@ -50,9 +50,9 @@
 
 import { spawn } from "node:child_process";
 import { type FileHandle, open } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { absolutize, commitBypassTripwire, commitTargetDir, isGitCommit, isWipCommit, verificationCwd } from "./gates/git-commit-detect.mjs";
+import { commitBypassTripwire, commitTargetDir, isGitCommit, isWipCommit, verificationCwd } from "./gates/git-commit-detect.mjs";
 import { crossRepoBashVerdict, crossRepoMutationVerdict } from "./gates/cross-repo.mjs";
 import { mutationCallTargets, mutationRefusal, mutationRoute, readTarget, searchTrackTargets, toolCommandRoutes } from "./gates/read-path.mjs";
 import { repoToplevel } from "./gates/repo-root.mjs";
@@ -241,13 +241,9 @@ async function readReflogShow(dir: string, limit: number): Promise<ReflogEntry[]
 async function snapshotHead(event: ToolCallEvent, command: string, sessionCwd: string): Promise<void> {
 	if (!event.toolCallId) return; // no id to pair on
 	HEAD_SNAPSHOTS.delete(event.toolCallId); // a reused id must never consume an orphaned entry
-	if (event.input?.async === true) return; // the result never carries a verdict
-	// Unnormalized join: realpath inside commitTargetDir must see `link/..` before `..` is folded.
 	// Same command, cwd and env the cross-repo guard judged a moment ago (tool_call handler).
-	const cwdInput = typeof event.input?.cwd === "string" ? event.input.cwd : "";
-	const toolCwd = !cwdInput ? sessionCwd : isAbsolute(cwdInput) ? cwdInput : `${sessionCwd}/${cwdInput}`;
 	const toolEnv = event.input?.env && typeof event.input.env === "object" ? (event.input.env as Record<string, string>) : undefined;
-	const dir = commitTargetDir(command, toolCwd, toolEnv);
+	const dir = commitTargetDir(command, sessionCwd, toolEnv);
 	if (!dir) return; // unresolvable target: the result falls back to the exit code
 	const head = await readHead(dir);
 	if (head === undefined) return; // not a repo / git unavailable: nothing to compare against
@@ -592,17 +588,13 @@ export default function harness(pi: HarnessExtensionApi): void {
 					event.input?.env && typeof event.input.env === "object"
 						? (event.input.env as Record<string, string>)
 						: undefined;
-				// Pass the bash tool's STRUCTURED inputs through: `cwd` changes where the command
-				// runs, execution-sensitive `env` can change Git/config meaning, and `async`
-				// defers execution past the verdict — the dispatcher must judge all three.
+				// Only `command` and `env` are read. omp >=19.4.10 has neither a `cwd` nor an `async`
+				// input — every call starts in the session directory, in the foreground — and a
+				// leftover key of either name is not read (#161). (omp 19.6.0 documents no `env`
+				// input either; its readers are outside #161.)
 				const payload: GatePayload = {
 					tool_name: "Bash",
-					tool_input: {
-						command,
-						cwd: typeof event.input?.cwd === "string" ? event.input.cwd : undefined,
-						env: toolEnv,
-						async: event.input?.async === true,
-					},
+					tool_input: { command, env: toolEnv },
 					session_state,
 				};
 				const guard = await runGate("destructive-guard.mjs", payload);
@@ -624,10 +616,9 @@ export default function harness(pi: HarnessExtensionApi): void {
 				}
 				// Cross-repo guard (#15 ①②): a commit/push into another discipline-bearing repo, an
 				// unresolvable commit target, or a literal-path mutation into another repo whose
-				// discipline was never read — judged from the command, the tool's cwd input and env.
-				const cwdInput = typeof event.input?.cwd === "string" ? event.input.cwd : "";
-				const toolCwd = !cwdInput ? ctx.cwd : isAbsolute(cwdInput) ? cwdInput : `${ctx.cwd}/${cwdInput}`;
-				const cross = crossRepoBashVerdict({ command, toolCwd, sessionCwd: ctx.cwd, env: toolEnv });
+				// discipline was never read — judged from the command and the call's env, starting
+				// in the session cwd.
+				const cross = crossRepoBashVerdict({ command, sessionCwd: ctx.cwd, env: toolEnv });
 				if (cross?.block) return { block: true, reason: cross.block };
 				if (cross?.warn) surface(ctx, { status: 0, stdout: "", stderr: cross.warn }, "cross-repo");
 				// Snapshot the target repo's HEAD so the result can tell a landed commit from a
@@ -689,24 +680,25 @@ export default function harness(pi: HarnessExtensionApi): void {
 			if (event.toolName === "bash") {
 				const command = String(event.input?.command ?? "");
 				if (!command) return;
-				// Background-start result (`async: true`, or bash.autoBackground converting a run
-				// that outlived its wait window): details.async.state is "running", isError false,
-				// exitCode absent. The real outcome arrives later via onUpdate / the async job
-				// manager — never as a tool_result — so this event carries NO verdict: leave
-				// backpressure untouched (neither PASS nor FAIL) and record the breadcrumb as
-				// PENDING. Routing it to a tracker recorded a failing `node --test` as PASS and
-				// cleared backpressure-last-fail (live-reproduced on omp 18.3.0, 2026-09-24, #40).
-				// A backgrounded `git commit` is not a commit yet either, so the post-commit drift
-				// recheck / cycle-boundary note must not fire here.
+				// 60-second foreground-window handoff (omp >=19.4.10): a run still going after 60s is
+				// handed to the job manager and THIS result is details.async.state "running", isError
+				// false, exitCode absent. The real outcome arrives later as a follow-up — never as a
+				// tool_result — so this event carries NO verdict: leave backpressure untouched
+				// (neither PASS nor FAIL) and record the breadcrumb as PENDING. Routing it to a
+				// tracker recorded a failing `node --test` as PASS and cleared backpressure-last-fail
+				// (live-reproduced on omp 18.3.0, 2026-09-24, #40; shape re-measured on 19.6.0,
+				// 2026-12-17, #161). A handed-off `git commit` is not a commit yet either, so the
+				// post-commit drift recheck / cycle-boundary note must not fire here. `cmd &` is NOT
+				// this shape: it returns details.backgroundJobs[] with no details.async and takes the
+				// ordinary path below, where a line holding a `&` gets no cwd from verificationCwd and
+				// so records no verdict.
 				if (event.details?.async?.state === "running") {
 					if (event.toolCallId) HEAD_SNAPSHOTS.delete(event.toolCallId);
 					await runGate("breadcrumb-tracker.mjs", { tool_name: "Bash", tool_input: { command, pending: true }, session_state });
 					return;
 				}
-				const cwdInput = typeof event.input?.cwd === "string" ? event.input.cwd : "";
-				const toolCwd = cwdInput ? absolutize(cwdInput, ctx.cwd) : ctx.cwd;
 				const toolEnv = event.input?.env && typeof event.input.env === "object" ? event.input.env : {};
-				const target = verificationCwd(command, toolCwd, toolEnv);
+				const target = verificationCwd(command, ctx.cwd, toolEnv);
 				// Tool commands that ran inside this bash call (omp >=19.1.0): details.toolCommands[]
 				// records each with its own result details, in invocation order — the `resolve` that
 				// applied a staged ast_edit (the REAL write; it fires no nested event of its own), a

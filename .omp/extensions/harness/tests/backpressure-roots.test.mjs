@@ -39,27 +39,36 @@ async function bash(A, input, exitCode = 0) {
   await result({ toolName: 'bash', input: { env: { CDPATH: '' }, ...input }, isError: false, details: { exitCode } }, ctxFor(A));
 }
 
-for (const mode of ['cwd', 'cd']) {
-  test(`PASS and FAIL with ${mode} belong to B, never session A`, async (t) => {
-    const { A, B } = fixture(t);
-    seed(A, 'PASS');
-    const before = snapshot(A);
-    const input = mode === 'cwd' ? { cwd: B, command: 'node --test' } : { command: `cd '${B}' && node --test` };
-    await bash(A, input, 1);
-    assert.equal(status(B), 'FAIL');
-    assert.match(snapshot(B)['backpressure-last-fail'], /^test: /);
-    await bash(A, input);
-    assert.equal(status(B), 'PASS');
-    assert.equal(snapshot(B)['backpressure-last-fail'], undefined);
-    assert.equal(JSON.parse(snapshot(B)['test-history.json']).lastResult, 'PASS');
-    assert.deepEqual(snapshot(A), before);
-  });
-}
+test('PASS and FAIL with a leading cd belong to B, never session A', async (t) => {
+  const { A, B } = fixture(t);
+  seed(A, 'PASS');
+  const before = snapshot(A);
+  const input = { command: `cd '${B}' && node --test` };
+  await bash(A, input, 1);
+  assert.equal(status(B), 'FAIL');
+  assert.match(snapshot(B)['backpressure-last-fail'], /^test: /);
+  await bash(A, input);
+  assert.equal(status(B), 'PASS');
+  assert.equal(snapshot(B)['backpressure-last-fail'], undefined);
+  assert.equal(JSON.parse(snapshot(B)['test-history.json']).lastResult, 'PASS');
+  assert.deepEqual(snapshot(A), before);
+});
 
-test('tool cwd and a relative cd compose; nested cwd records at the toplevel', async (t) => {
+test('a leftover `cwd` input moves nothing: the run belongs to the session worktree (#161)', async (t) => {
+  // omp >=19.3.0 has no `cwd` input and starts every command in the session directory; an
+  // unknown key still reaches the event (measured 2026-12-17 on 19.6.0: `cwd: "/tmp"` + `pwd`
+  // printed the session directory).
+  const { A, B } = fixture(t);
+  seed(A, 'PASS'); seed(B, 'PASS');
+  await bash(A, { cwd: B, command: 'node --test' }, 1);
+  assert.equal(status(A), 'FAIL');
+  assert.equal(status(B), 'PASS');
+});
+
+test('a relative cd resolves against the session cwd; a nested cwd records at the toplevel', async (t) => {
   const { A, B } = fixture(t);
   mkdirSync(join(B, 'src'));
-  await bash(A, { cwd: '..', command: "cd 'B space/src' && node --test" });
+  await bash(A, { command: "cd '../B space/src' && node --test" });
   assert.equal(status(B), 'PASS');
   assert.equal(status(A), null);
   assert.equal(existsSync(state(join(B, 'src'))), false);
@@ -105,7 +114,7 @@ test('linked worktrees share identity but keep verification and hook verdicts se
   });
   seed(A, 'PASS');
   assert.equal(hook().status, 2, 'A PASS cannot authorize B');
-  await bash(A, { cwd: B, command: 'node --test' });
+  await bash(A, { command: `cd '${B}' && node --test` });
   seed(A, 'FAIL');
   assert.equal(hook().status, 0, 'A FAIL cannot block verified B');
   await result({ toolName: 'edit', input: { path: join(B, 'large.ts') } }, ctxFor(A));
@@ -119,8 +128,8 @@ test('unknown shell cwd and non-repo cwd never change backpressure state', async
   seed(A, 'PASS'); seed(B, 'FAIL');
   const beforeA = snapshot(A), beforeB = snapshot(B);
   const inputs = [
-    { cwd: outside, command: 'node --test' },
-    { cwd: join(B, 'missing'), command: 'node --test' },
+    { command: `cd '${outside}' && node --test` },
+    { command: `cd '${join(B, 'missing')}' && node --test` },
     { command: 'cd "$TARGET" && node --test' },
     { command: 'cd missing && node --test' },
     { command: `cd '${B}' || node --test` },
@@ -210,9 +219,9 @@ test('ordinary redirections and non-directory runner options retain PASS and FAI
     'npm test > "test(output).log"', 'eslint "src/**/*.{ts,tsx}"',
     'prettier --check "**/*.{ts,md}"', 'npm test -- --grep "a|b"',
   ]) {
-    await bash(A, { cwd: B, command }, 1);
+    await bash(A, { command: `cd '${B}' && ${command}` }, 1);
     assert.equal(status(B), 'FAIL', command);
-    await bash(A, { cwd: B, command });
+    await bash(A, { command: `cd '${B}' && ${command}` });
     assert.equal(status(B), 'PASS', command);
     assert.equal(status(A), 'PASS', command);
   }
@@ -220,47 +229,49 @@ test('ordinary redirections and non-directory runner options retain PASS and FAI
 
 test('surrounding blank lines and shell line continuations preserve verification attribution', async (t) => {
   const { A, B } = fixture(t);
-  seed(A, 'PASS');
-  for (const command of [
-    '\nnode --test', '\r\nnode --test', `\ncd '${B}' && node --test`,
-    'node --test\n', 'node --test\r\n', 'node --test \\\n  fixture.test.mjs',
-    `cd '${B}' && node --test\n`, `cd \\\n '${B}' && node --test`,
-    'node --test --test-name-pattern="foo\\\nbar"',
+  for (const [command, target] of [
+    ['\nnode --test', A], ['\r\nnode --test', A], [`\ncd '${B}' && node --test`, B],
+    ['node --test\n', A], ['node --test\r\n', A], ['node --test \\\n  fixture.test.mjs', A],
+    [`cd '${B}' && node --test\n`, B], [`cd \\\n '${B}' && node --test`, B],
+    ['node --test --test-name-pattern="foo\\\nbar"', A],
   ]) {
-    await bash(A, { cwd: B, command }, 1);
-    assert.equal(status(B), 'FAIL', command);
-    await bash(A, { cwd: B, command });
-    assert.equal(status(B), 'PASS', command);
-    assert.equal(status(A), 'PASS', command);
+    const other = target === A ? B : A;
+    seed(A, 'PASS'); seed(B, 'PASS');
+    await bash(A, { command }, 1);
+    assert.equal(status(target), 'FAIL', command);
+    assert.equal(status(other), 'PASS', command);
+    await bash(A, { command });
+    assert.equal(status(target), 'PASS', command);
   }
 });
 
-test('CDPATH makes relative cd unknown but cannot retarget structured cwd', async (t) => {
+test('CDPATH makes relative cd unknown but cannot retarget an absolute cd', async (t) => {
   const { A, B } = fixture(t);
   seed(A, 'PASS'); seed(B, 'PASS');
   const env = { CDPATH: B };
   await bash(A, { command: "cd '../B space' && node --test", env }, 1);
   assert.equal(status(A), 'PASS');
   assert.equal(status(B), 'PASS');
-  await bash(A, { cwd: B, command: 'node --test', env }, 1);
+  await bash(A, { command: `cd '${B}' && node --test`, env }, 1);
   assert.equal(status(A), 'PASS');
   assert.equal(status(B), 'FAIL');
 });
 
 test('quoted and escaped literal cd paths keep expansion-looking filename characters', async (t) => {
-  const { root, A } = fixture(t);
-  seed(A, 'PASS');
+  // The session is `root` (not a repo): the relative operand resolves against it, and no
+  // verdict may be recorded for the session directory itself.
+  const { root } = fixture(t);
   for (const [name, operand] of [
     ['B[1]', "'B[1]'"], ['B[1]', 'B\\[1\\]'], ['B$cash', "'B$cash'"], ['-B', "-- '-B'"],
   ]) {
     const B = join(root, name);
     if (!existsSync(B)) { mkdirSync(B); git(B, 'init', '-q'); }
-    const input = { cwd: root, command: `cd ${operand} && node --test` };
-    await bash(A, input, 1);
+    const input = { command: `cd ${operand} && node --test` };
+    await bash(root, input, 1);
     assert.equal(status(B), 'FAIL', operand);
-    await bash(A, input);
+    await bash(root, input);
     assert.equal(status(B), 'PASS', operand);
-    assert.equal(status(A), 'PASS');
+    assert.equal(status(root), null, operand);
   }
 });
 

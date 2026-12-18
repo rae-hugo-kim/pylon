@@ -93,13 +93,13 @@ function targetSessionHint(top) {
 }
 
 /**
- * ①+② verdict for a bash tool call. `toolCwd` is where the command runs (the bash tool's
- * `cwd` input resolved against the session cwd, else the session cwd); `env` is the call's
- * injected environment. Same return shape as crossRepoMutationVerdict.
+ * ①+② verdict for a bash tool call. The command starts in `sessionCwd` (omp >=19.3.0 has no
+ * `cwd` input: every bash call starts in the session directory); `env` is the call's injected
+ * environment. Same return shape as crossRepoMutationVerdict.
  */
-export function crossRepoBashVerdict({ command, toolCwd, sessionCwd, env }) {
+export function crossRepoBashVerdict({ command, sessionCwd, env }) {
   if (!command || typeof command !== 'string') return null;
-  const scan = shellWriteTargets(command, toolCwd || sessionCwd, env);
+  const scan = shellWriteTargets(command, sessionCwd, env);
   // `unknown` is set only when a commit/push (or an eval/source argument naming one) was met in
   // a cwd the scanner could not attribute; a detected commit/push with no attributed directory
   // is the same finding from the detector's side (`sudo -u git …` shapes).

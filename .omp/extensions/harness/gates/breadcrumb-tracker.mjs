@@ -28,8 +28,8 @@ function entry() {
   if (tool === 'Bash') {
     const command = String(input.command || '');
     if (!command) return null;
-    // index.ts passes the bash outcome through tool_input: `pending` for a background-start
-    // result (no verdict yet — the job finishes via onUpdate, never a tool_result), `failed`
+    // index.ts passes the bash outcome through tool_input: `pending` for a 60s-handoff result
+    // (no verdict yet — the job's outcome arrives as a follow-up, never a tool_result), `failed`
     // for a non-zero exit / isError, and for commits `landed` + `hash` from its HEAD snapshot
     // of the TARGET repo (`git -C other …` names the other repo — #22). PENDING never becomes
     // PASS/FAIL in this log: the agent must rerun a backgrounded verification in the

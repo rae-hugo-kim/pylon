@@ -280,7 +280,7 @@ test('① CLAUDE.md is the discipline file when a repo has no AGENTS.md', async 
 
 test('② commit/push into another discipline-bearing repo is blocked in every spelling, regardless of the ledger; vault and worktree pass', async () => {
   await withFixture(({ session, external, vault, worktree, markRead }) => {
-    const verdict = (command, extra = {}) => crossRepoBashVerdict({ command, toolCwd: session, sessionCwd: session, ...extra });
+    const verdict = (command) => crossRepoBashVerdict({ command, sessionCwd: session });
     markRead(join(external, 'AGENTS.md'));                       // ② does not care about the ledger
     for (const cmd of [`git -C ${external} commit -m x`, `cd ${external} && git commit -m x`, `git -C ${external} push origin main`,
       `cd ${external}; git push`, `bash -c 'cd ${external} && git commit -m x'`, `git -C ${external} add -A && git -C ${external} commit -m x`]) {
@@ -288,7 +288,6 @@ test('② commit/push into another discipline-bearing repo is blocked in every s
       assert.match(v?.block ?? '', /targets another repo/, `must block: ${cmd}`);
       assert.match(v.block, /session whose cwd is that repo/, 'the block names the sanctioned path');
     }
-    assert.match(verdict('git commit -m x', { toolCwd: external })?.block ?? '', /targets another repo/, 'the bash tool cwd input is the base dir');
     assert.equal(verdict('git commit -m x'), null, 'plain commit in the session repo');
     assert.equal(verdict(`git -C ${worktree} commit -m x`), null, 'a linked worktree is the same repo');
     assert.equal(verdict(`cd ${worktree} && git commit -m x`), null);
@@ -299,7 +298,7 @@ test('② commit/push into another discipline-bearing repo is blocked in every s
 
 test('② an unresolvable commit/push target fails closed; a harness-bearing repo without AGENTS.md is still in jurisdiction', async () => {
   await withFixture(({ root, session, external }) => {
-    const verdict = (command, extra = {}) => crossRepoBashVerdict({ command, toolCwd: session, sessionCwd: session, ...extra });
+    const verdict = (command, extra = {}) => crossRepoBashVerdict({ command, sessionCwd: session, ...extra });
     for (const cmd of ['cd "$DIR" && git commit -m x', 'pushd /somewhere && git commit', 'env -C /somewhere git commit -m x', 'cd && git push',
       `cd ${external} || cd ${session}; git commit -m x`, `cd ${external}; cd /definitely/missing; git push`, `cd ${external}; (cd ${session}); git commit -m x`,
       `eval 'cd ${external} && git commit -m x'`, `env GIT_DIR=${external}/.git git push`]) {
@@ -320,7 +319,7 @@ test('② an unresolvable commit/push target fails closed; a harness-bearing rep
 
 test('② `time cd <other repo> && git commit` fails closed: the `time` keyword leaves the cd in the current shell (#149 AC1)', async () => {
   await withFixture(({ session, external, worktree }) => {
-    const verdict = (command) => crossRepoBashVerdict({ command, toolCwd: session, sessionCwd: session });
+    const verdict = (command) => crossRepoBashVerdict({ command, sessionCwd: session });
     // Every commit below lands in the OTHER repo.
     for (const cmd of [`time cd ${external} && git commit -m x`, `time -p cd ${external} && git commit -m x`, `time -- cd ${external} && git commit -m x`,
       `time time cd ${external} && git commit -m x`, `time command cd ${external} && git commit -m x`, `time builtin cd ${external} && git commit -m x`,
@@ -342,7 +341,7 @@ test('② `time cd <other repo> && git commit` fails closed: the `time` keyword 
 
 test('② the six spellings of the #149 table (AC2): the two false blocks stay blocked', async () => {
   await withFixture(({ session, external }) => {
-    const verdict = (command) => crossRepoBashVerdict({ command, toolCwd: session, sessionCwd: session });
+    const verdict = (command) => crossRepoBashVerdict({ command, sessionCwd: session });
     assert.match(verdict(`cd ${external} && git commit -m x`)?.block ?? '', /targets another repo/);        // lands in external
     assert.match(verdict(`git -C ${external} commit -m x`)?.block ?? '', /targets another repo/);           // lands in external
     assert.match(verdict(`time cd ${external} && git commit -m x`)?.block ?? '', /failing closed/);         // lands in external — was ALLOWED
@@ -359,7 +358,7 @@ test('② a relative `cd` under CDPATH is not trusted: the commit fails closed (
     // <root>/external is the other repo; the session repo has its own ./external directory. With
     // CDPATH=<root>, bash resolves `cd external` to <root>/external and the commit lands there.
     mkdirSync(join(session, 'external'));
-    const verdict = (command, env) => crossRepoBashVerdict({ command, toolCwd: session, sessionCwd: session, env });
+    const verdict = (command, env) => crossRepoBashVerdict({ command, sessionCwd: session, env });
     assert.equal(verdict('cd external && git commit -m x'), null, 'without CDPATH the cd stays in the session repo');
     for (const cmd of ['cd external && git commit -m x', 'cd -P external && git commit -m x', 'cd external/../external && git commit -m x']) {
       assert.match(verdict(cmd, { CDPATH: root })?.block ?? '', /failing closed/, `CDPATH in the call env: ${cmd}`);
@@ -407,6 +406,8 @@ test('wiring: tool_call blocks an edit/write and a commit into another disciplin
     assert.equal(writeAfter, undefined, 'a new file in the external repo passes once its AGENTS.md was read');
     const commitAfter = await toolCall({ toolName: 'bash', toolCallId: 'b3', input: { command: `git -C ${external} commit -m x` } }, ctx);
     assert.equal(commitAfter?.block, true, 'the commit stays blocked after the read');
+    const stray = await toolCall({ toolName: 'bash', toolCallId: 'b4', input: { command: 'git commit --allow-empty -m x', cwd: external } }, ctx);
+    assert.equal(stray, undefined, 'a leftover `cwd` input is not where the command runs (omp >=19.3.0): this commit is the session repo\'s (#161)');
   });
 });
 

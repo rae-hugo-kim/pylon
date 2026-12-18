@@ -807,7 +807,7 @@ export function isWipCommit(command) {
 // unchanged), in the repo the commit actually targets (`git -C other commit` moved the
 // OTHER repo's HEAD, not the session's — issue #22). Static and best-effort:
 //   `git -C <dir> commit`    -> <dir>, chained -C resolved relative to the previous (like git)
-//   plain `git commit`       -> baseDir (the bash tool's cwd input, else the session cwd)
+//   plain `git commit`       -> baseDir (the session cwd — every bash call starts there)
 //   `bash -c "git … commit"` -> recursed with the same base
 //   `cd <dir> && git commit` -> <dir>, for ONE literal cd into an existing directory (#111 F8)
 // The answer is read off shellWriteTargets (below) with the same command, cwd and call env the
