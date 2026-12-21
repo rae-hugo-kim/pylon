@@ -37,16 +37,20 @@ function repo(t, name = 'parallel-verify-') {
   return dir;
 }
 
-/** One session: its own handler instance, driven in a repo. */
+/** One session: its own handler instance, driven in a repo — as the main agent, or (`agent(id)`)
+ *  as another agent loop that shares the session's handlers, the way an advisor's calls do. */
 async function session(dir) {
   const { handlers } = await loadHarness();
-  const ctx = ctxFor(dir);
-  return {
-    call: (toolCallId, command) => handlers.tool_call[0]({ toolName: 'bash', toolCallId, input: { command } }, ctx),
-    result: (toolCallId, command, details = {}) =>
-      handlers.tool_result[0]({ toolName: 'bash', toolCallId, input: { command }, content: [{ type: 'text', text: 'out' }], details, isError: false }, ctx),
-    turnStart: () => handlers.turn_start[0]({}, ctx),
+  const agent = (id) => {
+    const ctx = { ...ctxFor(dir), agent: { kind: id === 'main' ? 'main' : 'sub', id } };
+    return {
+      call: (toolCallId, command) => handlers.tool_call[0]({ toolName: 'bash', toolCallId, input: { command } }, ctx),
+      result: (toolCallId, command, details = {}) =>
+        handlers.tool_result[0]({ toolName: 'bash', toolCallId, input: { command }, content: [{ type: 'text', text: 'out' }], details, isError: false }, ctx),
+      turnStart: () => handlers.turn_start[0]({}, ctx),
+    };
   };
+  return { ...agent('main'), agent };
 }
 
 const TEST = 'node --test probe-lib.test.mjs';
@@ -177,17 +181,52 @@ test('AC2: a verification whose result never comes (denied, blocked by a later h
   assert.equal(await s.call('c1', COMMIT), undefined);
 });
 
-test('AC2: a verification call the harness itself blocked never ran — it is not in flight', async (t) => {
+test('AC2: a verification call the harness itself refuses never runs — it is not in flight, not even while its own handler is still running', async (t) => {
   const dir = repo(t);
   const s = await session(dir);
-  const tripped = await s.call('v1', `${TEST} && git commit --no-verify -m x`);
-  assert.equal(tripped?.block, true, 'the bypass tripwire blocks this call');
-  assert.equal(await s.call('c1', COMMIT), undefined);
+  const tripped = s.call('v1', `${TEST} && git commit --no-verify -m x`);   // not awaited: refused by the tripwire
+  assert.equal(await s.call('c1', COMMIT), undefined, 'a call that is going to be refused holds no commit');
+  assert.equal((await tripped)?.block, true, 'the bypass tripwire blocks this call');
   // The same for a verification+commit line refused because another verification was running.
   await s.call('v2', TEST);
   assertBlocked(await s.call('b1', `npm test && ${COMMIT}`), TEST);
   await s.result('v2', TEST);
   assert.equal(await s.call('c2', COMMIT), undefined, 'the refused line left nothing in flight');
+});
+
+test('AC2: a commit that declares a hook bypass gets the tripwire\'s reason, not "commit in a later message"', async (t) => {
+  const dir = repo(t);
+  const s = await session(dir);
+  await s.call('v1', TEST);
+  const verdict = await s.call('c1', 'git commit --no-verify -m x');
+  assert.equal(verdict?.block, true);
+  assert.match(verdict.reason, /not an agent-available action/);
+  assert.doesNotMatch(verdict.reason, /later message/i);
+});
+
+test('AC2: a commit that comes FIRST in the message is judged as serial execution would judge it — not blocked; later commits are', async (t) => {
+  const dir = repo(t);
+  const s = await session(dir);
+  const first = s.call('c1', COMMIT);               // not awaited: its HEAD snapshot is still being taken
+  assert.equal(await s.call('v1', TEST), undefined);
+  assert.equal(await first, undefined, 'no verification was running when this commit call arrived');
+  assertBlocked(await s.call('c2', COMMIT), TEST);
+});
+
+test('AC2: another agent loop on the same handlers (an advisor) has its own in-flight set — no block, no release, no reset across loops', async (t) => {
+  const dir = repo(t);
+  const s = await session(dir);
+  const advisor = s.agent('advisor');
+  await advisor.call('x1', TEST);
+  assert.equal(await s.call('c1', COMMIT), undefined, 'the advisor\'s verification is not a call of this message');
+  // The same toolCallId in both loops: the advisor's result and turn must not free the main loop's entry.
+  await s.call('x1', TEST);
+  await advisor.result('x1', TEST, { exitCode: 1 });
+  assertBlocked(await s.call('c2', COMMIT), TEST);
+  await advisor.turnStart();
+  assertBlocked(await s.call('c3', COMMIT), TEST);
+  await s.result('x1', TEST, { exitCode: 1 });
+  assert.equal(await s.call('c4', COMMIT), undefined);
 });
 
 test('AC2: another session\'s running verification (a subagent, a second factory binding) does not block this session\'s commit', async (t) => {

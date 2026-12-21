@@ -385,6 +385,9 @@ interface SessionEntryLike {
 interface HarnessCtx {
 	cwd: string;
 	hasUI: boolean;
+	/** The agent loop the event belongs to (omp: always populated). An advisor's calls reach the
+	 *  session's own handlers with `id: "advisor"`. */
+	agent?: { id?: string };
 	ui?: {
 		notify?(message: string, type?: string): void;
 	};
@@ -566,13 +569,16 @@ export default function harness(pi: HarnessExtensionApi): void {
 	// commit's own pre-commit hook. A `git commit` sent beside its verification was therefore
 	// judged on the state from BEFORE it (measured on omp 19.7.1: the commit landed at +0.6s,
 	// the test failed at +4.3s). Such a commit cannot be judged, so its tool_call is refused.
-	// toolCallId -> command (named in the reason). A call without an id cannot be paired with
-	// its result and holds until the next turn. One map per factory binding, i.e. per session:
-	// omp rebinds the factory for every subagent session, and another session's verification is
-	// not "the same message". Emptied at `turn_start` — a batch settles before the next provider
-	// request, so what is left then produced no tool_result (denied at the approval prompt,
-	// blocked by a later handler, interrupted) or was handed to the job manager (60s window).
-	const inFlight = new Map<string | symbol, string>();
+	// agent id -> toolCallId -> command (named in the reason). Per agent loop because an
+	// advisor's calls reach this session's handlers and may reuse a toolCallId: its calls must
+	// neither hold, release nor reset the main loop's. A call without an id cannot be paired
+	// with its result and holds until the next turn. One map per factory binding, i.e. per
+	// session: omp rebinds the factory for every subagent session, and another session's
+	// verification is not a call of this message. An agent's set is dropped at its `turn_start`
+	// — a batch settles before the next provider request, so what is left then produced no
+	// tool_result (denied at the approval prompt, blocked by a later handler, interrupted) or
+	// was handed to the job manager (60s window).
+	const inFlight = new Map<string, Map<string | symbol, string>>();
 
 	/** Ledger effects of one route. `mermaidProblems` collects the `.md` parse failures of
 	 *  an apply/files route for the caller's result patch. */
@@ -610,10 +616,7 @@ export default function harness(pi: HarnessExtensionApi): void {
 		// The bash-commit path fails CLOSED on adapter errors (its own catch below); the outer
 		// catch keeps advisory hooks fail-open.
 		if (event.toolName === "bash") {
-			let flightKey: string | symbol | undefined;
-			const release = (): void => {
-				if (flightKey !== undefined) inFlight.delete(flightKey);
-			};
+			let registered: (() => void) | undefined;
 			try {
 				const session_state = { cwd: ctx.cwd };
 				const command = String(event.input?.command ?? "");
@@ -622,43 +625,12 @@ export default function harness(pi: HarnessExtensionApi): void {
 					event.input?.env && typeof event.input.env === "object"
 						? (event.input.env as Record<string, string>)
 						: undefined;
-				// #172: judged and registered BEFORE this handler's first await — a sibling call's
-				// tool_call may arrive while the gates below are still being spawned. A line that is
-				// both (`npm test && git commit`) is serial inside its own shell: it is refused only
-				// for ANOTHER call's verification, and registered only when it is going to run.
-				const commit = isGitCommit(command);
-				if (commit && inFlight.size) {
-					return {
-						block: true,
-						reason: [
-							`HARNESS BLOCK: a verification is still running, so this commit cannot be judged: ${[...inFlight.values()].map((running) => (running.length > 80 ? `${running.slice(0, 80)}...` : running)).join("; ")}`,
-							"Tool calls of one message start together: .githooks/pre-commit would read the verification state from BEFORE that run.",
-							"Read its result first, then run the commit in a LATER message.",
-						].join("\n"),
-					};
-				}
-				if (isVerificationCall(command, ctx.cwd, toolEnv)) {
-					flightKey = event.toolCallId ?? Symbol("bash");
-					inFlight.set(flightKey, command);
-				}
-				// Only `command` and `env` are read. omp >=19.4.10 has neither a `cwd` nor an `async`
-				// input — every call starts in the session directory, in the foreground — and a
-				// leftover key of either name is not read (#161). (omp 19.6.0 documents no `env`
-				// input either; its readers are outside #161.)
-				const payload: GatePayload = {
-					tool_name: "Bash",
-					tool_input: { command, env: toolEnv },
-					session_state,
-				};
-				const guard = await runGate("destructive-guard.mjs", payload);
-				surface(ctx, guard, "destructive-guard");
 				// Enforcement moved to .githooks/pre-commit: it sees the real index, in the real
 				// target repo, for every spelling and every author (agent or human). This layer
 				// therefore keeps only the tripwire — a call that DECLARES a hook bypass or
 				// relocation, which is the one thing the hook itself cannot observe.
 				const bypass = commitBypassTripwire(command, toolEnv);
 				if (bypass) {
-					release();
 					return {
 						block: true,
 						reason: [
@@ -673,17 +645,49 @@ export default function harness(pi: HarnessExtensionApi): void {
 				// discipline was never read — judged from the command and the call's env, starting
 				// in the session cwd.
 				const cross = crossRepoBashVerdict({ command, sessionCwd: ctx.cwd, env: toolEnv });
-				if (cross?.block) {
-					release();
-					return { block: true, reason: cross.block };
-				}
+				if (cross?.block) return { block: true, reason: cross.block };
 				if (cross?.warn) surface(ctx, { status: 0, stdout: "", stderr: cross.warn }, "cross-repo");
+				// #172: judged and registered BEFORE this handler's first await — a sibling call's
+				// tool_call may arrive while the gate below is still being spawned — and AFTER the
+				// refusals above, so a line that is not going to run holds no commit. A line that is
+				// both (`npm test && git commit`) is serial inside its own shell: it is refused only
+				// for ANOTHER call's verification, and registered only when it is going to run.
+				const commit = isGitCommit(command);
+				const agent = ctx.agent?.id ?? "";
+				const running = inFlight.get(agent);
+				if (commit && running?.size) {
+					return {
+						block: true,
+						reason: [
+							`HARNESS BLOCK: a verification is still running, so this commit cannot be judged: ${[...running.values()].map((line) => (line.length > 80 ? `${line.slice(0, 80)}...` : line)).join("; ")}`,
+							"Tool calls of one message start together: .githooks/pre-commit would read the verification state from BEFORE that run.",
+							"Read its result first, then run the commit in a LATER message.",
+						].join("\n"),
+					};
+				}
+				if (isVerificationCall(command, ctx.cwd, toolEnv)) {
+					const calls = running ?? new Map<string | symbol, string>();
+					const key = event.toolCallId || Symbol("bash");
+					inFlight.set(agent, calls.set(key, command));
+					registered = () => calls.delete(key);
+				}
+				// Only `command` and `env` are read. omp >=19.4.10 has neither a `cwd` nor an `async`
+				// input — every call starts in the session directory, in the foreground — and a
+				// leftover key of either name is not read (#161). (omp 19.6.0 documents no `env`
+				// input either; its readers are outside #161.)
+				const payload: GatePayload = {
+					tool_name: "Bash",
+					tool_input: { command, env: toolEnv },
+					session_state,
+				};
+				const guard = await runGate("destructive-guard.mjs", payload);
+				surface(ctx, guard, "destructive-guard");
 				// Snapshot the target repo's HEAD so the result can tell a landed commit from a
 				// gate-blocked one (see HEAD_SNAPSHOTS). Only commit commands pay the rev-parse.
 				if (commit) await snapshotHead(event, command, ctx.cwd);
 			} catch (err) {
 				// A commit may be in flight: an adapter bug here must NOT fail open.
-				release();
+				registered?.();
 				return { block: true, reason: `HARNESS BLOCK: bash commit-gate adapter error (failing closed): ${err instanceof Error ? err.message : String(err)}` };
 			}
 			return;
@@ -781,7 +785,7 @@ export default function harness(pi: HarnessExtensionApi): void {
 				if (bashRunFailed(event)) await trackBackpressure("backpressure-failure-tracker.mjs", { command }, target);
 				else if (!applied) await trackBackpressure("backpressure-tracker.mjs", { command }, target);
 				// #172: the verdict (if any) is on disk — only now may a commit call go through.
-				if (event.toolCallId) inFlight.delete(event.toolCallId);
+				if (event.toolCallId) inFlight.get(ctx.agent?.id ?? "")?.delete(event.toolCallId);
 				// A commit "succeeded" only if the repo it targeted gained a commit; without a
 				// snapshot (no single trusted target, e.g. commits into two repos) the exit code decides.
 				const commit = isGitCommit(command) ? await commitOutcome(event) : null;
@@ -829,9 +833,9 @@ export default function harness(pi: HarnessExtensionApi): void {
 		}
 	});
 
-	// #172: a new turn means the previous message's batch has settled (see `inFlight`).
-	pi.on("turn_start", async () => {
-		inFlight.clear();
+	// #172: a new turn means the agent's previous batch has settled (see `inFlight`).
+	pi.on("turn_start", async (_event, ctx) => {
+		inFlight.delete(ctx.agent?.id ?? "");
 	});
 
 	pi.on("before_agent_start", async (event, ctx) => {
