@@ -1,5 +1,6 @@
 name: parallel-verification-commit-block-172
-status: approved
+status: done
+completed: 2026-12-21
 version: 1
 task_id: "20261221-072324-f304"
 # gh-loop worker Stage 2에 따라 이슈 #172 본문(배경, 2026-12-18 실측, 영향, 비범위)과 사용자 결정 댓글 두 건을 명세로
