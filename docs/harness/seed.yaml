@@ -1,64 +1,67 @@
-name: omp-19x-measurements-163
-status: done
-completed: 2026-12-18
+name: parallel-verification-commit-block-172
+status: approved
 version: 1
-task_id: "20261218-103725-b4b7"
-# gh-loop worker Stage 2에 따라 이슈 #163 본문(배경, 실측 항목 U1~U5, 범위, 비범위, AC 3개, 확인 문장)과 사용자 결정
-# 댓글(2026-12-18 "dispatch 전 사용자 결정 — 충돌 이슈 생성과 상한", issuecomment-7837374386,
-# session-decision:pre-dispatch-163 — 실측으로 재현된 충돌만 항목당 1건·합계 최대 5건을 Stage 1 생성 경로로 만들고,
-# 실측은 omp 19.7.1에서 하며, U4는 `.envrc` 주입 경로만 잼)을 명세로 삼습니다. 이슈 본문과 그 댓글이 사용자 승인
-# 명세이므로 처음부터 approved로 씁니다. 직전 완료 seed(bash-input-cwd-async-removal-161)는 git 이력에 보존합니다.
+task_id: "20261221-072324-f304"
+# gh-loop worker Stage 2에 따라 이슈 #172 본문(배경, 2026-12-18 실측, 영향, 비범위)과 사용자 결정 댓글 두 건을 명세로
+# 삼습니다. (1) "세션에서 직접 결정함"(2026-12-21, issuecomment-7903124438, session-decision:203b7978) — 본문의 결정
+# 요청은 C(판정 불가로 막기)입니다. (2) "dispatch 전 사용자 결정 — 수용 기준과 확인 문장"(2026-12-21,
+# issuecomment-7904551703, session-decision:pre-dispatch-172) — 이슈 본문에 AC가 없으므로 아래 AC1~AC4·확인 문장·비범위는
+# 그 댓글의 것을 그대로 옮겼습니다. 두 댓글이 사용자 승인 명세이므로 처음부터 approved로 씁니다. 직전 완료
+# seed(omp-19x-measurements-163)는 git 이력에 보존합니다.
 goal: >
-  #163: 2026-12-12 마찰 감사(omp 18.22.1 ~ 19.5.1)가 릴리스 노트만으로 닫지 못한 다섯 항목(U1 verifier와 전체 스위트
-  금지 지시, U2 같은 메시지의 병렬 도구 호출, U3 `read`의 `rev` 입력, U4 `.envrc` 자동 로딩, U5 헤드리스 `omp -p`의
-  종료 의미)을 omp 19.7.1에서 실측합니다. 결과를 통합 계약 문서 Known residual surfaces에 날짜·버전과 함께 적고
-  항목마다 "문제 없음 / 잔존면 / 충돌(이슈 번호)"로 분류하며, 충돌로 재현된 항목은 고치지 않고 결정 요청 이슈로 냅니다.
+  #172: omp 19.4.2+는 한 assistant 메시지의 도구 호출을 동시에 시작하는데, 검증 결과는 그 bash 호출의 `tool_result`에서
+  기록되고 `backpressure-gate`는 커밋 호출 안의 pre-commit 훅에서 그 기록을 읽습니다. 그래서 검증과 `git commit`이 한
+  메시지에 오면 훅이 그 검증 이전 상태를 판정해, 실패한 검증과 같은 메시지의 커밋이 착지했습니다(#163 U2 (a)). 결정 C에
+  따라, 결과가 아직 기록되지 않은 검증 bash 호출이 있는 동안 온 `git commit`을 `tool_call`에서 BLOCK하고 "검증 결과를 본
+  뒤 다음 메시지에서 커밋"을 안내합니다. 확인 문장: 한 메시지에 실패하는 검증과 `git commit`을 함께 보내면 커밋이
+  `HARNESS BLOCK`으로 막혀요.
 constraints:
-  - "게이트 코드와 확인된 충돌은 고치지 않습니다. 변경은 계약 문서와 CHANGELOG, 워크플로 산출물(seed·scope·audit)뿐입니다."
-  - "실측은 `/tmp`의 임시 리포에서 하고, 이 워크트리와 메인 체크아웃의 `.omp/harness-state/`를 실측으로 오염시키지 않습니다."
-  - "호스트 설정(`~/.omp`)을 수정하지 않고, 설정이 필요하면 `--config` 오버레이나 환경 변수로 넘깁니다."
-  - "충돌 이슈는 실측으로 재현된 것만, 항목당 1건·합계 최대 5건을 `gh-loop-issue.mjs decide --kind decision`(`--cap` = 그때 열린 gh-loop 이슈 수 + 1)으로 만듭니다(사용자 결정 2026-12-18)."
-  - "U4는 `.envrc` 주입 경로만 재고, #171(`event.input.env` 리더)과 겹치는 이슈는 만들지 않습니다."
-  - "이슈의 줄 번호는 2026-12-12 기준이므로 현재 위치는 grep으로 다시 찾고, 관측하지 못한 것은 \"재지 못함\"과 이유로 적습니다."
+  - "구현 방향은 결정 C(판정 불가로 막기)입니다. 기다리는 안(B)과 문서화만 하는 안(A)은 택하지 않습니다."
+  - "결정 C가 정하지 않은 설계 선택은 비범위·AC와 충돌하지 않는 가장 보수적인 쪽으로 정하고 PR 본문에 적습니다."
+  - "AC3의 실측은 `/tmp`의 임시 픽스처에서 omp 19.7.1로 하고, 이 워크트리와 메인 체크아웃의 `.omp/harness-state/`와 호스트 설정(`~/.omp`)을 실측으로 바꾸지 않습니다."
+  - "중첩 세션에서 `report_issue`가 호출되지 않게 합니다(설정 오버레이·환경 변수·캡처 확장의 차단·프롬프트 금지)."
+  - "관측하지 못한 것은 추정으로 채우지 않고 \"재지 못함\"과 이유로 적습니다."
   - "버전 범프·태그·머지·force-push는 하지 않습니다."
 acceptance_criteria:
   - id: AC1
-    title: "U1~U5 각각의 실측 절차와 결과(명령, 관측한 `details`·로그)가 PR 본문 또는 계약 문서에 있습니다."
+    title: "검증 bash 호출의 결과가 아직 오지 않은 동안 온 `git commit`의 `tool_call`이 BLOCK되고, 안내문이 \"검증 결과를 본 뒤 다음 메시지에서 커밋\"을 말해요(RED→GREEN 테스트, 실패하는 검증과 통과하는 검증 모두)."
   - id: AC2
-    title: "계약 문서 Known residual surfaces가 다섯 항목을 \"문제 없음 / 잔존면 / 충돌(이슈 번호)\" 중 하나로 분류합니다."
+    title: "막지 않아야 하는 경우가 테스트로 고정돼요 — 검증 결과가 온 뒤의 커밋, 검증이 아닌 bash 호출과 함께 온 커밋, 커밋이 아닌 git 명령."
   - id: AC3
-    title: "`node scripts/docs-drift`가 0 error로 통과합니다."
+    title: "omp 19.7.1 픽스처에서 u2a5 형태(한 메시지에 실패하는 테스트 + `git commit`)를 다시 돌려 커밋이 착지하지 않는 것을 재고, 계약 문서 Known residual surfaces의 U2 (a) 항목을 \"충돌\"에서 닫힌 것으로 고쳐요."
+  - id: AC4
+    title: "하네스 suite와 `node scripts/docs-drift`가 통과해요."
 out_of_scope:
-  - "확인된 충돌의 수정(#172, #173에서 결정합니다)."
-  - "bash 도구 명령의 중첩 이벤트 실측(U6) — #160에서 다뤘습니다."
-  - "`event.input.env` 리더 정리(#171)와 cross-repo 가드의 `cd` 모델(#156)."
-  - "U4의 `.env`(`load_dotenv`) 경로와 `.envrc`가 넣는 `CDPATH`·`GIT_INDEX_FILE` — dispatch 지시가 범위를 `.envrc`의 `GIT_DIR`·`GIT_WORK_TREE` 주입으로 좁혔습니다."
-  - "omp 19.5.1을 따로 설치해 재는 일 — 호스트의 omp는 19.7.1 하나입니다."
+  - "같은 메시지의 `read` + `write` 거짓 차단(잔존면)."
+  - "검증이 60초 전경 창을 넘겨 기록되지 않는 것(#40·#161)."
+  - "bash로 한 파일 변경이 `backpressure-status`를 무효화하지 않는 것."
+  - "한 bash 호출 안의 `테스트; git commit`(한 호출 안의 직렬 실행)은 건드리지 않아요."
 assumptions:
-  - "실측 환경은 omp 19.7.1, 이 호스트(WSL2), 2026-12-18입니다. 픽스처는 이 리포(main `dffed98`)를 `/tmp/ghloop163/`에 복제한 것이고 중첩 세션은 `omp -p --no-session`에 하네스 확장과 캡처 확장(`-e`)을 실어 돌렸습니다."
-  - "중첩 세션의 운전 모델은 `anthropic/claude-fable-5-1`(thinking low)이고, verifier 서브에이전트의 모델은 호스트 에이전트 설정을 따릅니다(실행에서 캡처하지 않았습니다)."
-  - "WSL2 벽시계가 실측 중 한 번 뒤로 보정됐으므로 간격은 캡처 확장의 단조 시계(`process.hrtime`)로 적습니다."
+  - "\"진행 중인 검증\"은 자기 `tool_call`을 통과했고 그 `tool_result`의 판정이 아직 기록되지 않은 bash 호출입니다. 검증 여부는 트래커와 같은 `classifyVerification`(그 줄이 도는 리포의 `verify-commands.json` 포함)으로 가립니다."
+  - "omp는 한 메시지의 배치가 끝난 뒤에야 다음 provider 요청을 보내므로 `turn_start`에서 남은 등록을 비웁니다(차단·거부된 호출은 `tool_result`를 내지 않습니다 — `omp://extensions.md`)."
+  - "확장 팩토리는 세션마다 다시 바인딩되므로(`omp://extensions.md`) 진행 중 집합은 세션 하나의 것입니다. 다른 세션(서브에이전트)의 검증은 같은 메시지가 아닙니다."
+  - "실측 환경은 omp 19.7.1, 이 호스트(WSL2), 2026-12-21입니다. 픽스처는 이 리포(`b4ff1c2`)를 `/tmp/ghloop172/`에 복제한 것이고 중첩 세션은 `omp -p --no-session --tools=bash`(운전 모델 `anthropic/claude-fable-5-1`, thinking low)입니다."
 risks:
-  - "U1은 스폰 2회의 관측입니다. 모델 행동이라 다음 스폰이 스위트를 줄이지 않는다는 보장은 아닙니다."
-  - "U2(a)·U4는 재현만 했고 고치지 않았습니다. #172·#173이 결정되기 전까지 계약 문서의 서술이 유일한 방어입니다."
-  - "U3의 `rev` 입력은 omp 19.5.1에만 있었고 그 버전에서는 재지 못했습니다. 지원 기준(19.4.10 이상) 안의 한 버전이 미실측으로 남습니다."
-  - "U3 실측의 중첩 세션 하나가 지시 없이 `report_issue`를 호출해 omp 자동 QA 보고(#76, `read`가 스키마 밖 `rev` 키를 받는다는 내용)가 상류로 전송됐습니다. 되돌릴 수 없어 사실로 기록합니다."
+  - "통과하는 검증과 함께 온 커밋도 한 번 막힙니다(결정 C가 받아들인 비용). 위험도와 커밋 대상 리포를 가리지 않습니다."
+  - "메시지에서 커밋이 검증보다 먼저 온 경우는 막지 않습니다. 직렬 실행과 판정이 같아 판정 불가가 아니라고 보았고, 계약 문서에 그대로 둔 것으로 적습니다."
+  - "서브에이전트 세션, eval 셀의 중첩 호출, 실제 승인 거부·중단은 실측하지 못했고 핸들러 테스트와 omp 문서에 기대어 있습니다."
+  - "`turn_start`가 오지 않는 세션 형태가 있다면 결과 없는 검증 호출이 그 세션의 커밋을 계속 막습니다(fail-closed). print 모드에서는 매 provider 요청 앞에서 오는 것을 쟀습니다."
 references:
-  - path: https://github.com/rae-hugo-kim/pylon/issues/163
-    reason: "명세(배경·실측 항목·범위·비범위·AC·확인 문장)와 사용자 결정 댓글(issuecomment-7837374386)"
-  - path: docs/handoff/handoff_2026-12-12_omp-19-5-1-friction-audit.md
-    reason: "출처 — 2026-12-12 마찰 감사 §3 U1~U5"
-  - path: .omp/rules/harness-harness_integration_contract.md
-    reason: "Known residual surfaces에 U1~U5 실측과 분류를 적는 곳"
-  - path: CHANGELOG.md
-    reason: "`[Unreleased]`의 docs(harness) #163 항목"
   - path: https://github.com/rae-hugo-kim/pylon/issues/172
-    reason: "U2(a) 충돌 — 한 메시지의 검증 + `git commit`"
-  - path: https://github.com/rae-hugo-kim/pylon/issues/173
-    reason: "U4 충돌 — 승인된 `.envrc`의 `GIT_DIR`·`GIT_WORK_TREE`"
+    reason: "명세(배경·실측·영향·비범위)와 사용자 결정 댓글 두 건(issuecomment-7903124438 결정 C, issuecomment-7904551703 AC·확인 문장·비범위)"
+  - path: .omp/extensions/harness/index.ts
+    reason: "bash `tool_call`·`tool_result` 핸들러 — 진행 중 검증 등록·해제와 커밋 차단"
+  - path: .omp/extensions/harness/tests/parallel-verification-commit.test.mjs
+    reason: "AC1·AC2 핸들러 테스트"
+  - path: .omp/rules/harness-harness_integration_contract.md
+    reason: "Required Gates 6의 in-flight verification block, Known residual surfaces U2 (a)"
+  - path: CHANGELOG.md
+    reason: "`[Unreleased]`의 fix(harness) #172 항목"
+  - path: README.md
+    reason: "집행 지점 표의 `tool_call` (bash) 행"
 estimate:
-  risk: low
-  files: 4
+  risk: high
+  files: 7
   depth: high
   model: anthropic/claude-fable-5-2
   effort: high
