@@ -1,73 +1,64 @@
-name: bash-input-cwd-async-removal-161
+name: omp-19x-measurements-163
 status: done
-completed: 2026-12-17
+completed: 2026-12-18
 version: 1
-task_id: "20261217-063933-2fb6"
-# gh-loop worker Stage 2에 따라 이슈 #161 본문(배경, 근거, 범위 1~4, 비범위, AC 3개, 확인 문장)과 사용자 결정
-# 댓글(2026-12-17 "dispatch 전 사용자 결정 — 18.x 호환 분기", issuecomment-7797240820,
-# session-decision:pre-dispatch-161 — 호환 분기 없이 지우고 omp 19.4.10 이상만 지원하며, 기준 버전과 영향을 계약
-# 문서와 CHANGELOG에 적음)을 명세로 삼습니다. 이슈 본문과 그 댓글이 사용자 승인 명세이므로 처음부터 approved로
-# 씁니다. AC4는 그 결정이 더한 요구입니다. 직전 완료 seed(adversary-gemini-restore-166)는 git 이력에 보존합니다.
+task_id: "20261218-103725-b4b7"
+# gh-loop worker Stage 2에 따라 이슈 #163 본문(배경, 실측 항목 U1~U5, 범위, 비범위, AC 3개, 확인 문장)과 사용자 결정
+# 댓글(2026-12-18 "dispatch 전 사용자 결정 — 충돌 이슈 생성과 상한", issuecomment-7837374386,
+# session-decision:pre-dispatch-163 — 실측으로 재현된 충돌만 항목당 1건·합계 최대 5건을 Stage 1 생성 경로로 만들고,
+# 실측은 omp 19.7.1에서 하며, U4는 `.envrc` 주입 경로만 잼)을 명세로 삼습니다. 이슈 본문과 그 댓글이 사용자 승인
+# 명세이므로 처음부터 approved로 씁니다. 직전 완료 seed(bash-input-cwd-async-removal-161)는 git 이력에 보존합니다.
 goal: >
-  #161: omp `19.3.0`이 bash 도구의 `cwd` 입력을, `19.4.10`이 `async` 입력과 `async.enabled`·`bash.autoBackground.*`·
-  `eval.autoBackground.*` 설정을 없앴습니다. `.omp/extensions/harness/index.ts`에서 그 두 입력을 읽는 분기와 주석을
-  지우고, 그 값을 받던 쪽(`crossRepoBashVerdict`의 `toolCwd`, destructive-guard payload의 `cwd`·`async`)을 함께
-  정리합니다. 통합 계약 문서의 해당 서술을 19.x 실측으로 다시 쓰고, `async-bash-wiring.test.mjs`를 두 결과
-  형태(60초 전경 창 이관, `cmd &`)로 갱신합니다. 사용자 결정에 따라 호환 분기는 두지 않고 지원 기준을 omp `19.4.10`
-  이상으로 적습니다.
+  #163: 2026-12-12 마찰 감사(omp 18.22.1 ~ 19.5.1)가 릴리스 노트만으로 닫지 못한 다섯 항목(U1 verifier와 전체 스위트
+  금지 지시, U2 같은 메시지의 병렬 도구 호출, U3 `read`의 `rev` 입력, U4 `.envrc` 자동 로딩, U5 헤드리스 `omp -p`의
+  종료 의미)을 omp 19.7.1에서 실측합니다. 결과를 통합 계약 문서 Known residual surfaces에 날짜·버전과 함께 적고
+  항목마다 "문제 없음 / 잔존면 / 충돌(이슈 번호)"로 분류하며, 충돌로 재현된 항목은 고치지 않고 결정 요청 이슈로 냅니다.
 constraints:
-  - "호환 분기를 두지 않습니다(사용자 결정 2026-12-17). 지원 기준 버전(omp 19.4.10 이상)과 그 미만에서의 영향을 계약 문서와 CHANGELOG에 적습니다."
-  - "선두 리터럴 `cd <dir>` 모델(`shellWriteTargets`·`verificationCwd`·`commitTargetDir`의 cwd 추적)은 바꾸지 않습니다."
-  - "`details.async.state === \"running\"` 가드(#40)는 그대로 둡니다 — 60초 전경 창 이관 결과가 같은 형태로 옵니다."
-  - "계약 문서의 줄 번호는 이슈 작성 시점(2026-12-12) 기준이므로 현재 위치는 grep으로 다시 찾습니다."
-  - "코드 변경은 테스트 먼저(RED → GREEN)로 하고, 코드 커밋 앞에 reviewer 3-pass를 돌립니다(risk high)."
+  - "게이트 코드와 확인된 충돌은 고치지 않습니다. 변경은 계약 문서와 CHANGELOG, 워크플로 산출물(seed·scope·audit)뿐입니다."
+  - "실측은 `/tmp`의 임시 리포에서 하고, 이 워크트리와 메인 체크아웃의 `.omp/harness-state/`를 실측으로 오염시키지 않습니다."
+  - "호스트 설정(`~/.omp`)을 수정하지 않고, 설정이 필요하면 `--config` 오버레이나 환경 변수로 넘깁니다."
+  - "충돌 이슈는 실측으로 재현된 것만, 항목당 1건·합계 최대 5건을 `gh-loop-issue.mjs decide --kind decision`(`--cap` = 그때 열린 gh-loop 이슈 수 + 1)으로 만듭니다(사용자 결정 2026-12-18)."
+  - "U4는 `.envrc` 주입 경로만 재고, #171(`event.input.env` 리더)과 겹치는 이슈는 만들지 않습니다."
+  - "이슈의 줄 번호는 2026-12-12 기준이므로 현재 위치는 grep으로 다시 찾고, 관측하지 못한 것은 \"재지 못함\"과 이유로 적습니다."
   - "버전 범프·태그·머지·force-push는 하지 않습니다."
 acceptance_criteria:
   - id: AC1
-    title: "`.omp/extensions/harness/index.ts`에 `event.input?.cwd`·`event.input?.async` 참조가 0건입니다(이슈의 grep 명령 기준. 사용자 결정에 따라 18.x 호환 예외 경로는 쓰지 않습니다)."
+    title: "U1~U5 각각의 실측 절차와 결과(명령, 관측한 `details`·로그)가 PR 본문 또는 계약 문서에 있습니다."
   - id: AC2
-    title: "계약 문서의 백그라운드 절(이슈 작성 시점 `:113`)이 `bash.autoBackground.*`를 처방하지 않고 19.5.1 실측 형태를 인용합니다."
+    title: "계약 문서 Known residual surfaces가 다섯 항목을 \"문제 없음 / 잔존면 / 충돌(이슈 번호)\" 중 하나로 분류합니다."
   - id: AC3
-    title: "`node --test .omp/extensions/harness/tests/async-bash-wiring.test.mjs`가 두 결과 형태(60초 이관, `cmd &`)를 포함해 통과합니다."
-  - id: AC4
-    title: "계약 문서와 CHANGELOG에 지원 기준 버전(omp 19.4.10 이상)과 그 미만 버전에서의 영향이 적혀 있습니다(사용자 결정 2026-12-17)."
+    title: "`node scripts/docs-drift`가 0 error로 통과합니다."
 out_of_scope:
-  - "named service(`name:`) 결과의 라우팅(#45)."
-  - "cross-repo 가드의 `cd` 모델 변경(#156)."
-  - "19.x보다 낮은 omp 지원 여부를 새로 정하는 일 — 2026-12-17 사용자 결정으로 닫혔고 다시 묻지 않습니다."
-  - "`event.input.env` 리더 — omp 19.6.0 문서(`omp://tools/bash.md`)는 `env` 입력도 없다고 적지만 이슈 범위는 `cwd`·`async`입니다."
-  - "`&`로 띄운 검증 명령의 breadcrumb을 `PENDING`으로 바꾸는 구현(범위 4는 선택 항목이며, 검토 결과와 이유만 계약 문서에 적습니다)."
-  - "계약 문서의 `index.ts:<줄>` 인용 가운데 이 변경 전부터 어긋나 있던 것."
+  - "확인된 충돌의 수정(#172, #173에서 결정합니다)."
+  - "bash 도구 명령의 중첩 이벤트 실측(U6) — #160에서 다뤘습니다."
+  - "`event.input.env` 리더 정리(#171)와 cross-repo 가드의 `cd` 모델(#156)."
+  - "U4의 `.env`(`load_dotenv`) 경로와 `.envrc`가 넣는 `CDPATH`·`GIT_INDEX_FILE` — dispatch 지시가 범위를 `.envrc`의 `GIT_DIR`·`GIT_WORK_TREE` 주입으로 좁혔습니다."
+  - "omp 19.5.1을 따로 설치해 재는 일 — 호스트의 omp는 19.7.1 하나입니다."
 assumptions:
-  - "실측 환경은 omp 19.6.0, 이 호스트, 2026-12-17입니다. 캡처 확장을 실은 `omp -p --no-session --no-extensions -e <capture.ts> --tools=bash`를 `/tmp/ghloop161-probe/`의 빈 디렉터리에서 돌렸고, 어댑터 스모크는 이 워크트리에서 돌렸습니다."
-  - "이슈의 19.5.1 실측(2026-12-12)은 사용자가 보고한 사실로 두고, 19.6.0에서 같은 형태를 다시 쟀습니다."
-  - "omp는 스키마에 없는 입력 키를 확장 이벤트의 `event.input`에 그대로 싣습니다(19.6.0 실측). 그래서 `cwd`·`async` 리더는 지원 버전에서도 판정을 어긋나게 할 수 있었고, 그 동작을 테스트의 RED로 삼습니다."
+  - "실측 환경은 omp 19.7.1, 이 호스트(WSL2), 2026-12-18입니다. 픽스처는 이 리포(main `dffed98`)를 `/tmp/ghloop163/`에 복제한 것이고 중첩 세션은 `omp -p --no-session`에 하네스 확장과 캡처 확장(`-e`)을 실어 돌렸습니다."
+  - "중첩 세션의 운전 모델은 `anthropic/claude-fable-5-1`(thinking low)이고, verifier 서브에이전트의 모델은 호스트 에이전트 설정을 따릅니다(실행에서 캡처하지 않았습니다)."
+  - "WSL2 벽시계가 실측 중 한 번 뒤로 보정됐으므로 간격은 캡처 확장의 단조 시계(`process.hrtime`)로 적습니다."
 risks:
-  - "omp 19.3.0 미만에서는 `cwd` 입력으로 다른 리포에 커밋·푸시하는 호출을 cross-repo 가드가 세션 리포로 판정해 막지 않고, 그 `cwd`로 돌린 검증의 PASS/FAIL이 세션 워크트리에 기록됩니다(사용자가 받아들인 영향, 문서에 기재)."
-  - "`pty: true`가 60초 이관을 피한다는 처방은 헤드리스 세션 1회 실측(`[pty unavailable; ran without]`)과 omp 문서에 근거합니다. UI 세션의 실제 PTY 경로는 재지 않았습니다."
-  - "`cmd &`로 띄운 검증은 exit 0이면 breadcrumb에 `PASS`로 남습니다(backpressure에는 기록되지 않습니다). `gh-loop-detect`의 FAIL 뒤 PASS 제외 규칙이 이 breadcrumb을 읽습니다."
+  - "U1은 스폰 2회의 관측입니다. 모델 행동이라 다음 스폰이 스위트를 줄이지 않는다는 보장은 아닙니다."
+  - "U2(a)·U4는 재현만 했고 고치지 않았습니다. #172·#173이 결정되기 전까지 계약 문서의 서술이 유일한 방어입니다."
+  - "U3의 `rev` 입력은 omp 19.5.1에만 있었고 그 버전에서는 재지 못했습니다. 지원 기준(19.4.10 이상) 안의 한 버전이 미실측으로 남습니다."
+  - "U3 실측의 중첩 세션 하나가 지시 없이 `report_issue`를 호출해 omp 자동 QA 보고(#76, `read`가 스키마 밖 `rev` 키를 받는다는 내용)가 상류로 전송됐습니다. 되돌릴 수 없어 사실로 기록합니다."
 references:
-  - path: https://github.com/rae-hugo-kim/pylon/issues/161
-    reason: "명세(배경·근거·범위 1~4·비범위·AC·확인 문장)와 사용자 결정 댓글(issuecomment-7797240820)"
+  - path: https://github.com/rae-hugo-kim/pylon/issues/163
+    reason: "명세(배경·실측 항목·범위·비범위·AC·확인 문장)와 사용자 결정 댓글(issuecomment-7837374386)"
   - path: docs/handoff/handoff_2026-12-12_omp-19-5-1-friction-audit.md
-    reason: "출처 — 2026-12-12 마찰 감사 §2 D1"
-  - path: .omp/extensions/harness/index.ts
-    reason: "`snapshotHead`, bash `tool_call`의 payload·cross-repo 가드 호출, bash `tool_result`의 이관 가드·검증 귀속"
-  - path: .omp/extensions/harness/gates/cross-repo.mjs
-    reason: "`crossRepoBashVerdict`의 `toolCwd` 인자"
+    reason: "출처 — 2026-12-12 마찰 감사 §3 U1~U5"
   - path: .omp/rules/harness-harness_integration_contract.md
-    reason: "cross-repo 가드 서술, #149 잔존면, #58 대상 워크트리·정적 경계, 백그라운드 절, 커밋 착지 절, 지원 버전 절"
-  - path: .omp/extensions/harness/tests/async-bash-wiring.test.mjs
-    reason: "두 결과 형태의 핸들러 구동 테스트"
-  - path: .omp/extensions/harness/tests/backpressure-roots.test.mjs
-    reason: "`cwd` 입력에 기대던 귀속 테스트를 선행 `cd`로 옮김, 남은 `cwd` 키 무시"
-  - path: .omp/extensions/harness/tests/commit-landed-handlers.test.mjs
-    reason: "(g) 이관 픽스처, (p) 남은 `cwd`·`async` 키와 스냅샷"
-  - path: .omp/extensions/harness/tests/cross-repo.test.mjs
-    reason: "`toolCwd` 인자 제거, 남은 `cwd` 키가 가드를 움직이지 않음"
+    reason: "Known residual surfaces에 U1~U5 실측과 분류를 적는 곳"
+  - path: CHANGELOG.md
+    reason: "`[Unreleased]`의 docs(harness) #163 항목"
+  - path: https://github.com/rae-hugo-kim/pylon/issues/172
+    reason: "U2(a) 충돌 — 한 메시지의 검증 + `git commit`"
+  - path: https://github.com/rae-hugo-kim/pylon/issues/173
+    reason: "U4 충돌 — 승인된 `.envrc`의 `GIT_DIR`·`GIT_WORK_TREE`"
 estimate:
-  risk: high
-  files: 8
+  risk: low
+  files: 4
   depth: high
   model: anthropic/claude-fable-5-2
   effort: high
