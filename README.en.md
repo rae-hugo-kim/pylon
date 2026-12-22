@@ -140,7 +140,7 @@ cd <existing-project>
 
 ## Harness
 
-Mechanisms that operate automatically in the kickoff → startdev flow. There are two enforcement points: **the commit gates run from a git hook (`.githooks/pre-commit`)**, everything else is wired to OMP events by the extension `index.ts`. The gate CLIs are stdin-JSON programs in `.omp/extensions/harness/gates/` (25):
+Mechanisms that operate automatically in the kickoff → startdev flow. There are two enforcement points: **the commit gates run from a git hook (`.githooks/pre-commit`)**, everything else is wired to OMP events by the extension `index.ts`. The gate CLIs are stdin-JSON programs in `.omp/extensions/harness/gates/` (26):
 
 | OMP event | Gate | Role |
 |-----------|------|------|
@@ -155,9 +155,11 @@ Mechanisms that operate automatically in the kickoff → startdev flow. There ar
 | `tool_result` (edit/write success) | write-tracker + backpressure-invalidator | Record written files; invalidate verification state on code edits |
 | `tool_result` (bash) | backpressure-tracker / failure-tracker | Record verification PASS/FAIL |
 | `tool_result` (bash commit·verify / edit·write) | breadcrumb-tracker | Record session-resume breadcrumbs (commits, tests, file changes; no-LLM) |
+| `tool_result` (bash commit) | landing attribution (`index.ts`) | When a call that exited 0 shows evidence that a commit was made (one git summary line whose hash the targeted repo does not hold) while the repo the command line targets recorded no commit and its HEAD did not move, record the breadcrumb as `ELSEWHERE` instead of `BLOCKED` and append a `HARNESS WARNING` to the result — the shape an approved `.envrc` that retargets git produces. Without that evidence (a hook-blocked commit masked by `\|\| true` / `; echo` included) it stays `BLOCKED` (#173) |
 | `before_agent_start` | kickoff-detector | Inject kickoff reminder when new work is detected |
 | `session_start` | harness-version-check | Remote harness drift notice (24h cache), hooks-inactive and policy-shadow (non-empty `.omp/AGENTS.md`) probes, omp version-change notice (at a session start with a UI, compared with the `.omp/state/omp-version.json` record, once per change) |
 | `session_start` | breadcrumb-surface | Surface recent docs/sum (un-orphan prior summaries; no-LLM) |
+| `session_start` · first `before_agent_start` | `.envrc` retarget warning (`index.ts` + `envrc-retarget.mjs`) | When the `.envrc` that applies to the session (the nearest one at or above the session directory) assigns `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` or `CDPATH`, emit one `HARNESS WARNING` at session start — the environment omp `19.3.0`+ merges into each command through its direnv preflight is invisible to the commit-tripwire and the cross-repo guard. Static check; nothing is blocked (#173) |
 
 Commit enforcement happens at git's own boundary, so it holds for every spelling and for human commits too:
 

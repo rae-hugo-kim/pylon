@@ -35,13 +35,21 @@ function entry() {
     // PASS/FAIL in this log: the agent must rerun a backgrounded verification in the
     // foreground for backpressure to see it. `landed: false` means the target repo gained no
     // commit — a gate-blocked (or no-op) commit, whatever the shell exit said (#48-6) — so no
-    // hash is recorded. Without `landed` the call had no single trusted target (commits into
-    // two repos, a git error at snapshot …): the exit code decides FAIL vs UNVERIFIED, and NO
-    // hash is guessed — the session cwd's HEAD is exactly the #22 misattribution.
+    // hash is recorded. `elsewhere` beside it (#173) is the hash `git commit` PRINTED although the
+    // target repo recorded nothing and its HEAD did not move — the commit was made in a repo the
+    // command line does not name (an approved `.envrc` exporting GIT_DIR, …): ELSEWHERE, with the
+    // hash under `printed`, never `hash` (that key means "this repo's commit"). Without `landed`
+    // the call had no single trusted target (commits into two repos, a git error at snapshot …):
+    // the exit code decides FAIL vs UNVERIFIED, and NO hash is guessed — the session cwd's HEAD
+    // is exactly the #22 misattribution.
     if (isGitCommit(command)) {
       const cmd = command.slice(0, 80);
       if (input.pending) return { kind: 'commit', result: 'PENDING', cmd };
-      if (input.landed === false) return { kind: 'commit', result: 'BLOCKED', cmd };
+      if (input.landed === false) {
+        return input.elsewhere
+          ? { kind: 'commit', result: 'ELSEWHERE', printed: String(input.elsewhere), cmd }
+          : { kind: 'commit', result: 'BLOCKED', cmd };
+      }
       if (input.landed === true) return { kind: 'commit', hash: input.hash, cmd };
       if (input.failed) return { kind: 'commit', result: 'FAIL', cmd };
       return { kind: 'commit', result: 'UNVERIFIED', cmd };

@@ -171,3 +171,28 @@ test('bash commit landed: true but non-zero exit (post-commit hook failed) -> st
     assert.equal(e[0].result, undefined);
   });
 });
+
+// --- #173 (decision D): index.ts passes `elsewhere` (the hash git printed) beside `landed: false`
+// when a commit was made but not in the repo the command line targets. A commit that landed is
+// not BLOCKED; the hash goes under `printed`, never `hash` — `hash` means "this repo's commit".
+
+test('bash commit with landed: false + elsewhere -> result ELSEWHERE with the printed hash, no `hash`', () => {
+  withDir((dir) => {
+    run('Bash', { command: 'git commit -m "probe: u4 plain commit"', failed: false, landed: false, elsewhere: 'da8eea4' }, dir);
+    const e = log(dir);
+    assert.equal(e.length, 1);
+    assert.deepEqual({ kind: e[0].kind, result: e[0].result, printed: e[0].printed, hash: e[0].hash },
+      { kind: 'commit', result: 'ELSEWHERE', printed: 'da8eea4', hash: undefined });
+    assert.match(e[0].cmd, /git commit/);
+  });
+});
+
+test('`elsewhere` without `landed: false` changes nothing (landed / unknown / pending keep their result)', () => {
+  withDir((dir) => {
+    run('Bash', { command: 'git commit -m x', landed: true, hash: 'abc1234', elsewhere: 'da8eea4' }, dir);
+    run('Bash', { command: 'git commit -m x', elsewhere: 'da8eea4' }, dir);
+    run('Bash', { command: 'git commit -m x', pending: true, landed: false, elsewhere: 'da8eea4' }, dir);
+    const e = log(dir);
+    assert.deepEqual(e.map((x) => [x.result, x.hash, x.printed]), [[undefined, 'abc1234', undefined], ['UNVERIFIED', undefined, undefined], ['PENDING', undefined, undefined]]);
+  });
+});

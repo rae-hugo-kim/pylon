@@ -48,6 +48,7 @@ export function fromBreadcrumb(entries) {
     if (!e) continue;
     // A commit that did not land is recorded as FAIL (non-zero exit) or BLOCKED (the target repo
     // recorded no commit — gate block, masked exit; #48-6): both are a failed commit here.
+    // ELSEWHERE (#173) is not: that commit was made, in a repo the command line does not name.
     if (e.result !== 'FAIL' && !(e.kind === 'commit' && e.result === 'BLOCKED')) continue;
     if (e.kind === 'test') {
       const type = String(e.type || 'test').trim().toLowerCase() || 'test';

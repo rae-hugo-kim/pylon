@@ -21,6 +21,10 @@
 //     verification calls are registered at tool_call, released at their tool_result, the rest at turn_start
 //   PostToolUse Bash (landed git commit) -> tool_result bash   : harness-version-check (1h window; drift appended to result) + cycle-boundary note
 //   BeforeAgentStart -> before_agent_start                      : harness-version-check (1h window; agent-facing reminder) + kickoff-detector
+//   (none)      Bash (git commit made elsewhere) -> tool_result bash : breadcrumb ELSEWHERE + HARNESS WARNING appended, when the watched
+//     repo recorded no commit, its HEAD did not move, and the output's commit summary line names a hash it does not hold (#173)
+//   (none)                   -> session_start + first before_agent_start : envrc-retarget warning — the applicable `.envrc`
+//     assigns GIT_DIR / GIT_WORK_TREE / GIT_INDEX_FILE / GIT_COMMON_DIR / CDPATH (#173; in-process, once per session)
 //   PostToolUseFailure Bash  -> tool_result bash (isError)      : backpressure-failure-tracker
 //   (none)      Bash (60s-window handoff, details.async.state "running") : breadcrumb PENDING only — no verdict, no tracker (#40)
 //   PostToolUse Edit|Write   -> tool_result edit|write|ast_edit|resolve : mutationRoute -> write-tracker + backpressure-invalidator + mermaid-check
@@ -58,6 +62,7 @@ import { fileURLToPath } from "node:url";
 import { classifyVerification } from "./gates/backpressure-patterns.mjs";
 import { commitBypassTripwire, commitTargetDir, isGitCommit, isWipCommit, verificationCwd } from "./gates/git-commit-detect.mjs";
 import { crossRepoBashVerdict, crossRepoMutationVerdict } from "./gates/cross-repo.mjs";
+import { envrcRetargetWarning } from "./gates/envrc-retarget.mjs";
 import { mutationCallTargets, mutationRefusal, mutationRoute, readTarget, searchTrackTargets, toolCommandRoutes } from "./gates/read-path.mjs";
 import { repoToplevel } from "./gates/repo-root.mjs";
 import { checkMermaidFile, MERMAID_SUPPORTED } from "./mermaid-check";
@@ -280,6 +285,9 @@ interface CommitOutcome {
 	/** true = the target repo recorded a commit; false = it did not (blocked/no-op); null = unknown (no snapshot / git error). */
 	landed: boolean | null;
 	hash?: string;
+	/** #173 — only with `landed: false`, and only when the watched repo's HEAD is exactly where the
+	 *  call found it: that repo's directory (the one a commit made elsewhere is compared against). */
+	unmoved?: string;
 }
 
 async function shortHash(dir: string, oid: string): Promise<string> {
@@ -314,6 +322,12 @@ async function commitOutcome(event: ToolResultEvent): Promise<CommitOutcome> {
 	if (!snap) return { landed: null };
 	const after = await readHead(snap.dir);
 	if (after === undefined) return { landed: null }; // repo vanished / git error: unknown, not "blocked"
+	const outcome = await recordedOutcome(snap, after);
+	return outcome.landed === false && after === snap.head ? { landed: false, unmoved: snap.dir } : outcome;
+}
+
+/** What the watched repo's HEAD reflog (or, where it keeps none, its HEAD) says this call did. */
+async function recordedOutcome(snap: HeadSnapshot, after: string | null): Promise<CommitOutcome> {
 	if (snap.mode === "none") return ancestryOutcome(snap, after);
 	if (snap.mode === "file") {
 		// `logs/HEAD` is append-only apart from expiry of OLDER entries, so every line beyond the
@@ -351,6 +365,40 @@ async function commitOutcome(event: ToolResultEvent): Promise<CommitOutcome> {
 	if (shown === undefined) return { landed: null };
 	const written = shown.filter((e) => e.ts >= snap.sinceSec).reverse();
 	return decide(snap, written, written.length < MAX_REFLOG_WALK);
+}
+
+/**
+ * #173 — the summary line `git commit` prints for a commit it made: `[main 1a2b3c4] subject`,
+ * `[main (root-commit) 1a2b3c4] …`, `[detached HEAD 1a2b3c4] …`. Group 1 is the abbreviated
+ * hash: 7+ hex digits (git's default floor — a shorter `core.abbrev` yields no evidence) of
+ * which at least one is a letter. A hook's `[pid 1234567] …`, `[lint 20261222] …` is a
+ * decimal token and reads the same as an all-decimal hash, so neither counts (review r1); the
+ * price is the 1 seven-digit hash in 27 that carries no letter. The text before the hash stays
+ * on its line: `^` (multiline) also starts after `\r`, U+2028 and U+2029, and a prefix free to
+ * run across those made the scan quadratic on CR-separated progress output (review r2).
+ */
+const COMMIT_SUMMARY_RE = /^\[[^\]\r\n\u2028\u2029]*? ((?=\d*[a-f])[0-9a-f]{7,64})\](?: |$)/gm;
+
+/**
+ * #173 (decision D, narrowed by the user on 2026-12-22): evidence that a commit WAS made
+ * although the watched repo recorded none and its HEAD did not move — the tool output carries
+ * exactly ONE commit summary line, and `dir` holds no object of its hash. That is the shape
+ * an approved `.envrc` exporting GIT_DIR / GIT_WORK_TREE produces (omp's direnv preflight
+ * hands git an environment `event.input` never shows — #163 U4): the commit lands in another
+ * repo and prints its summary here. Anything short of it stays "not landed" (BLOCKED): a
+ * hook-blocked commit behind `|| true` / `; echo` prints no summary line, `-q` or a `| tail`
+ * that cuts the line leaves nothing to read, two such lines do not say which one is this
+ * commit's, and a hash this repo does hold (a `cherry-pick` beside the blocked commit, a
+ * sibling worktree of the same repo) is not "elsewhere". `--disambiguate` prints every object
+ * whose name starts with the prefix: no output on exit 0 is the only answer read as absent —
+ * a git error or timeout is not. The caller asks only for a call that exited 0.
+ */
+async function landedElsewhere(dir: string, output: string): Promise<string | undefined> {
+	const summaries = [...output.matchAll(COMMIT_SUMMARY_RE)];
+	if (summaries.length !== 1) return undefined;
+	const hash = summaries[0][1];
+	const { status, out } = await gitQuery(dir, ["rev-parse", `--disambiguate=${hash}`]);
+	return status === 0 && !out ? hash : undefined;
 }
 
 interface ToolCallBlock {
@@ -423,6 +471,14 @@ const CYCLE_BOUNDARY_NOTE =
 	"HARNESS NOTE: commit succeeded — cycle boundary (.omp/rules/harness-cycle_definition.md). " +
 	"If this completes the current cycle: update the instruction doc / cycle queue " +
 	"(check the box, record deferrals), then suggest the user run /clear and resume with the next cycle.";
+
+/** #173 — appended to the result of a `git commit` that was made somewhere the command line does
+ *  not name (`landedElsewhere`). `dir` is the repo the command line targets. */
+const landedElsewhereNote = (hash: string, dir: string): string =>
+	`HARNESS WARNING: this \`git commit\` printed a commit summary (\`${hash}\`), but ${dir} — the repository its command line targets — recorded no commit and holds no object ${hash}. ` +
+	"The commit was probably made in ANOTHER repository: an approved `.envrc` (omp loads it into every bash command) or an `export` left by an earlier call that sets GIT_DIR / GIT_WORK_TREE, or a `cd` in this line that did not take effect. " +
+	"The cross-repo guard did not judge it, and this session's post-commit follow-ups (drift recheck, cycle note) did not run. " +
+	"Find where it went (`git rev-parse --show-toplevel`, `git log -1`) and tell the user; a commit into another repo belongs to a session of that repo.";
 
 /** stdin payload in the shape the Claude Code hook protocol fed the gates. */
 interface GatePayload {
@@ -579,6 +635,9 @@ export default function harness(pi: HarnessExtensionApi): void {
 	// tool_result (denied at the approval prompt, blocked by a later handler, interrupted) or
 	// was handed to the job manager (60s window).
 	const inFlight = new Map<string, Map<string | symbol, string>>();
+
+	// #173 — agent loops that already got this session's `.envrc` warning (see session_start).
+	const envrcBriefed = new Set<string>();
 
 	/** Ledger effects of one route. `mermaidProblems` collects the `.md` parse failures of
 	 *  an apply/files route for the caller's result patch. */
@@ -790,9 +849,15 @@ export default function harness(pi: HarnessExtensionApi): void {
 				// snapshot (no single trusted target, e.g. commits into two repos) the exit code decides.
 				const commit = isGitCommit(command) ? await commitOutcome(event) : null;
 				const landed = commit ? (commit.landed ?? !bashRunFailed(event)) : false;
+				// #173: a commit that was made, but not in the repo the command line targets, is
+				// neither blocked nor this repo's — recorded and reported as such. Only for a call
+				// that exited 0 (the decision's own words): a non-zero exit beside a line that merely
+				// looks like a summary is a failed commit first (review r1).
+				const watched = bashRunFailed(event) ? undefined : commit?.unmoved;
+				const elsewhere = watched ? await landedElsewhere(watched, textChunks(event.content)) : undefined;
 				await runGate("breadcrumb-tracker.mjs", {
 					tool_name: "Bash",
-					tool_input: { command, failed: bashRunFailed(event), ...(commit?.landed === null ? {} : { landed: commit?.landed, hash: commit?.hash }) },
+					tool_input: { command, failed: bashRunFailed(event), ...(commit?.landed === null ? {} : { landed: commit?.landed, hash: commit?.hash }), elsewhere },
 					session_state,
 				});
 				// Post-commit drift recheck (1h window): a bump published mid-session surfaces at
@@ -801,6 +866,7 @@ export default function harness(pi: HarnessExtensionApi): void {
 				// invalidates the commit itself (blocking here would force a remote-wins sync
 				// onto a dirty tree — the exact hazard we avoid).
 				const notes: string[] = [];
+				if (watched && elsewhere) notes.push(landedElsewhereNote(elsewhere, watched));
 				if (landed) {
 					const drift = await runGate("harness-version-check.mjs", { session_state, max_age_ms: DRIFT_RECHECK_MAX_AGE_MS }, VERSION_CHECK_TIMEOUT_MS);
 					const driftNote = drift.stdout.trim();
@@ -848,6 +914,14 @@ export default function harness(pi: HarnessExtensionApi): void {
 			const drift = await runGate("harness-version-check.mjs", { session_state, max_age_ms: DRIFT_RECHECK_MAX_AGE_MS }, VERSION_CHECK_TIMEOUT_MS);
 			const driftNote = drift.stdout.trim();
 			if (driftNote) notes.push(driftNote);
+			// #173: the first agent start of a session carries the `.envrc` warning its
+			// session_start showed the person.
+			const agent = ctx.agent?.id ?? "";
+			if (!envrcBriefed.has(agent)) {
+				envrcBriefed.add(agent);
+				const warning = envrcRetargetWarning(ctx.cwd);
+				if (warning) notes.push(warning);
+			}
 			const prompt = latestUserText(event, ctx);
 			if (prompt) {
 				const run = await runGate("kickoff-detector.mjs", { prompt, session_state });
@@ -867,6 +941,16 @@ export default function harness(pi: HarnessExtensionApi): void {
 		// probe only then (#31): a headless (`omp -p`) or subagent session start has none and would spend
 		// the note into the logger.
 		const has_ui = Boolean(ctx.hasUI && ctx.ui?.notify);
+		// #173: an `.envrc` that retargets git is said once per session — here to the person, and
+		// to each agent loop at its first before_agent_start (re-armed when a session starts again
+		// inside this binding). Static and in-process; nothing is blocked.
+		try {
+			envrcBriefed.clear();
+			const warning = envrcRetargetWarning(ctx.cwd);
+			if (warning) { if (ctx.hasUI && ctx.ui?.notify) ctx.ui.notify(warning, "warning"); else pi.logger?.warn?.(warning); }
+		} catch {
+			// Advisory; a notify failure must not cost the probes below.
+		}
 		try {
 			const run = await runGate("harness-version-check.mjs", { session_state, has_ui }, VERSION_CHECK_TIMEOUT_MS);
 			const note = `${run.stdout}\n${run.stderr}`.trim();

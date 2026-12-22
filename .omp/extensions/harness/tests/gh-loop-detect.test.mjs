@@ -63,6 +63,14 @@ test('fromBreadcrumb: commit FAIL/BLOCKED -> finding; PASS/edit/scope/UNVERIFIED
   ]).length, 0);
 });
 
+test('fromBreadcrumb: a commit recorded ELSEWHERE (#173 — it landed, in another repo) is not a failed commit; BLOCKED beside it still is', () => {
+  const findings = fromBreadcrumb([
+    { kind: 'commit', result: 'ELSEWHERE', printed: 'da8eea4', cmd: 'git commit -m "probe: u4 plain commit"' },
+    { kind: 'commit', result: 'BLOCKED', cmd: 'git commit -m x || true' },
+  ]);
+  assert.deepEqual(findings.map((f) => f.title), ['Commit failed: git commit -m x || true']);
+});
+
 test('planIssues: new findings -> create', () => {
   const plan = planIssues([{ title: 'A', body: 'a' }], { existing: [] });
   assert.equal(plan[0].action, 'create');
