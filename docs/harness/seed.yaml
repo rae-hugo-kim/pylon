@@ -72,7 +72,7 @@ references:
   - path: CHANGELOG.md
     reason: "`[Unreleased]`의 fix(harness) #173 항목"
   - path: README.md
-    reason: "집행 지점 표의 두 행과 gates 개수(README.en.md는 개수만)"
+    reason: "집행 지점 표의 두 행과 gates 개수(README.en.md도 같은 두 행과 개수)"
 estimate:
   risk: high
   files: 9

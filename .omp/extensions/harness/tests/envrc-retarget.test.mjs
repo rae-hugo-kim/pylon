@@ -44,6 +44,7 @@ test('retargetVars: the five names, in every literal assignment spelling', () =>
   assert.deepEqual(retargetVars('export "GIT_DIR=/e/.git"\n'), ['GIT_DIR']);
   assert.deepEqual(retargetVars("declare -x 'GIT_WORK_TREE=/e'\n"), ['GIT_WORK_TREE']);
   assert.deepEqual(retargetVars("export 'GIT_WORK_TREE'=/e\n"), ['GIT_WORK_TREE']);
+  assert.deepEqual(retargetVars('export "GIT_DIR"=/e/.git\n'), ['GIT_DIR']);
   assert.deepEqual(retargetVars(': ${GIT_DIR:=/e/.git}\nexport GIT_DIR\n'), ['GIT_DIR']);
   assert.deepEqual(retargetVars(': "${CDPATH=/srv}"\n'), ['CDPATH']);
 });
@@ -56,7 +57,7 @@ test('retargetVars: nothing for other variables, look-alikes, reads and comment 
   assert.deepEqual(retargetVars('export PATH=$PWD/bin:$PATH\nexport GIT_AUTHOR_NAME=x\nexport GIT_SSH_COMMAND="ssh -i k"\n'), []);
   assert.deepEqual(retargetVars('export MY_GIT_DIR=/x\nexport XCDPATH=/x\nexport GIT_DIRS=/x\n'), []);
   assert.deepEqual(retargetVars('echo "$GIT_DIR"\n[ "$GIT_DIR" = x ] && true\nunset GIT_DIR\ngit --git-dir=/x status\n'), []);
-  assert.deepEqual(retargetVars('echo "${GIT_DIR:-unset}" "${GIT_DIR:+set}"\nexport GIT_DIR\nread -r GIT_DIR < f\n'), [], 'reads, a bare export and `read` are not literal assignments');
+  assert.deepEqual(retargetVars('echo "${GIT_DIR:-unset}" "${GIT_DIR:+set}" "${GIT_DIR+=alt}"\nexport GIT_DIR\nread -r GIT_DIR < f\n'), [], 'reads, an alternative value, a bare export and `read` are not literal assignments');
   assert.deepEqual(retargetVars('# export GIT_DIR=/e/.git\n   # GIT_WORK_TREE=/e\n'), []);
   assert.deepEqual(retargetVars(''), []);
 });
@@ -184,6 +185,15 @@ test('wiring: each agent loop is briefed once — another loop on the same handl
   });
 });
 
-test('envrcRetargetWarning never throws: an unusable cwd is "nothing to report" (review r1)', () => {
+test('envrcRetargetWarning never throws: an unusable cwd is "nothing to report" (review r1) — an empty one is not the process\'s own directory (review r2)', async () => {
   for (const cwd of [undefined, null, 42, {}]) assert.equal(envrcRetargetWarning(cwd), null, String(cwd));
+  await withRoot((root) => {
+    writeFileSync(join(root, '.envrc'), 'export GIT_DIR=/e/.git\n');
+    const saved = process.cwd();
+    process.chdir(root);
+    try {
+      assert.match(envrcRetargetWarning('.') ?? '', /assigns GIT_DIR\./, 'fixture: the process directory itself would warn');
+      assert.equal(envrcRetargetWarning(''), null);
+    } finally { process.chdir(saved); }
+  });
 });

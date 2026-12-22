@@ -15,7 +15,8 @@
 //     `dotenv`, a name built at run time, `path_add CDPATH …`, `read` / `printf -v` into the
 //     name, a bare `export NAME` of a value set some other way, and the `.env` route
 //     (`load_dotenv`) are not seen; a match inside a string (`echo "GIT_DIR=…"`), a heredoc,
-//     after a trailing `#`, or as a one-command prefix is reported all the same;
+//     a `case` pattern (`GIT_DIR=*)`), after a trailing `#`, or as a one-command prefix is
+//     reported all the same;
 //   - whether the file is approved (`direnv allow`) and whether `bash.direnv` is `off` are not
 //     judged: an unapproved file is one `direnv allow` away from applying, and a `--config`
 //     overlay is invisible to anything but the session itself.
@@ -26,12 +27,14 @@ import { dirname, join, resolve } from 'node:path';
 /** Variables that point git, or `cd`, somewhere the command line does not say. */
 export const RETARGET_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'CDPATH'];
 
-// `NAME=` / `NAME+=` as a word of its own: at the start of the line or after whitespace or a
-// command separator — `export A=1 GIT_DIR=x`, `declare -x CDPATH=…`, `use nix; GIT_DIR=x` —
-// and the quoted and default-assignment spellings bash also takes: `export "GIT_DIR=x"`,
-// `export 'GIT_DIR'=x`, `: ${GIT_DIR:=x}` (review r1). `$GIT_DIR`, `${GIT_DIR:-x}`,
-// `MY_GIT_DIR=`, `GIT_DIRS=` and `--git-dir=` are not assignments to the name.
-const ASSIGNMENT_RE = new RegExp(`(?:^|[\\s;&|({"'])(${RETARGET_VARS.join('|')})["']?[+:]?=`, 'g');
+// Two literal shapes. A word of its own — `NAME=` / `NAME+=` at the start of the line or after
+// whitespace, a command separator or an opening quote: `export A=1 GIT_DIR=x`,
+// `declare -x CDPATH=…`, `use nix; GIT_DIR=x`, `export "GIT_DIR=x"`, `export 'GIT_DIR'=x`. And
+// a default assignment, `${NAME=x}` / `${NAME:=x}` (review r1). `$GIT_DIR`, `${GIT_DIR:-x}`,
+// `${GIT_DIR+=x}` (an alternative value, review r2), `MY_GIT_DIR=`, `GIT_DIRS=` and
+// `--git-dir=` are not assignments to the name.
+const NAMES = RETARGET_VARS.join('|');
+const ASSIGNMENT_RE = new RegExp(`(?:^|[\\s;&|("'])(${NAMES})["']?\\+?=|\\$\\{(${NAMES}):?=`, 'g');
 
 /** An `.envrc` is a few lines; past this the file is not read (and nothing is reported). */
 const MAX_ENVRC_BYTES = 1024 * 1024;
@@ -41,7 +44,7 @@ export function retargetVars(text) {
   const found = new Set();
   for (const line of String(text).split('\n')) {
     if (/^\s*#/.test(line)) continue;
-    for (const match of line.matchAll(ASSIGNMENT_RE)) found.add(match[1]);
+    for (const match of line.matchAll(ASSIGNMENT_RE)) found.add(match[1] ?? match[2]);
   }
   return RETARGET_VARS.filter((name) => found.has(name));
 }
@@ -60,10 +63,12 @@ function nearestEnvrc(cwd) {
 
 /**
  * The session-start warning for a session rooted at `cwd`, or null when the applicable
- * `.envrc` (if any) assigns none of the names. Never throws: whatever the lookup or the read
- * cannot answer (a file removed in between, an unusable `cwd`) is "nothing to report".
+ * `.envrc` (if any) assigns none of the names. Never throws: a `cwd` that is not a non-empty
+ * string (`resolve('')` would be the PROCESS's directory) and a file the read cannot answer for
+ * (removed in between) are "nothing to report".
  */
 export function envrcRetargetWarning(cwd) {
+  if (typeof cwd !== 'string' || !cwd) return null;
   let envrc;
   let vars;
   try {

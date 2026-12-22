@@ -373,9 +373,11 @@ async function recordedOutcome(snap: HeadSnapshot, after: string | null): Promis
  * hash: 7+ hex digits (git's default floor — a shorter `core.abbrev` yields no evidence) of
  * which at least one is a letter. A hook's `[pid 1234567] …`, `[lint 20261222] …` is a
  * decimal token and reads the same as an all-decimal hash, so neither counts (review r1); the
- * price is the 1 seven-digit hash in 27 that carries no letter.
+ * price is the 1 seven-digit hash in 27 that carries no letter. The text before the hash stays
+ * on its line: `^` (multiline) also starts after `\r`, U+2028 and U+2029, and a prefix free to
+ * run across those made the scan quadratic on CR-separated progress output (review r2).
  */
-const COMMIT_SUMMARY_RE = /^\[[^\]\n]*? ((?=\d*[a-f])[0-9a-f]{7,64})\](?: |$)/gm;
+const COMMIT_SUMMARY_RE = /^\[[^\]\r\n\u2028\u2029]*? ((?=\d*[a-f])[0-9a-f]{7,64})\](?: |$)/gm;
 
 /**
  * #173 (decision D, narrowed by the user on 2026-12-22): evidence that a commit WAS made
