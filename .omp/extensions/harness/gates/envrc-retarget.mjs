@@ -12,8 +12,9 @@
 //     `.envrc` at or above it (measured with omp's embedded direnv 2.38.2: from
 //     `parent/child/grand`, `direnv export` loaded `parent/.envrc`);
 //   - only literal assignments to the five names are read. `source_env` / `source_up` /
-//     `dotenv`, a name built at run time, `path_add CDPATH …`, `read` / `printf -v` into the
-//     name, a bare `export NAME` of a value set some other way, and the `.env` route
+//     `dotenv`, a name built at run time, `path_add CDPATH …`, a brace-expanded word
+//     (`export {GIT_DIR=…,GIT_WORK_TREE=…}`), `read` / `printf -v` into the name, a bare
+//     `export NAME` of a value set some other way, and the `.env` route
 //     (`load_dotenv`) are not seen; a match inside a string (`echo "GIT_DIR=…"`), a heredoc,
 //     a `case` pattern (`GIT_DIR=*)`), after a trailing `#`, or as a one-command prefix is
 //     reported all the same;

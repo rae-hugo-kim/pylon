@@ -501,11 +501,11 @@ test('#173 AC3: a summary line is evidence only for a hash the watched repo does
 
     // Bracketed lines that are not a commit summary: too short to be an abbreviated hash (with
     // or without a hex letter), not hex, not at the start of a line, a prefix that would have
-    // to run across a line terminator (`\r`, U+2028 — review r2) — and a DECIMAL token of any
+    // to run across a line terminator (`\r`, U+2028, U+2029 — review r2) — and a DECIMAL token of any
     // length: a pid, a date or a counter in a hook's log line reads exactly like an
     // all-decimal hash (review r1).
     for (const output of ['[pid 1234] hook started\n', '[check bad] failed\n', '[main 1a2b3c] six digits\n', '[main zzzzzzz] not hex\n',
-      'see [main 1a2b3c4d] above\n', '[1a2b3c4d]\n', '[progress 12%\r 1a2b3c4] x\n', '[a\u2028 1a2b3c4] x\n',
+      'see [main 1a2b3c4d] above\n', '[1a2b3c4d]\n', '[progress 12%\r 1a2b3c4] x\n', '[a\u2028 1a2b3c4] x\n', '[a\u2029 1a2b3c4] x\n',
       '[pid 1234567] hook started\n', '[lint 1234567] validation failed\n', '[INFO 20261222] gate ran\n']) {
       const r = await drive({ cwd: s, command: 'git commit -m x || true', output });
       assert.equal(r.last.result, 'BLOCKED', JSON.stringify(output));
