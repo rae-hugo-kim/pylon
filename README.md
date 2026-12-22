@@ -140,7 +140,7 @@ cd <기존-프로젝트>
 
 ## 하네스
 
-kickoff → startdev 흐름에서 자동으로 작동하는 장치들. 집행 지점은 두 곳입니다 — **커밋 게이트는 git 훅(`.githooks/pre-commit`)** 에서, 나머지는 OMP 확장 `index.ts`가 이벤트에 배선합니다. 게이트 CLI는 `.omp/extensions/harness/gates/` (25)에 있는 stdin-JSON 프로그램입니다:
+kickoff → startdev 흐름에서 자동으로 작동하는 장치들. 집행 지점은 두 곳입니다 — **커밋 게이트는 git 훅(`.githooks/pre-commit`)** 에서, 나머지는 OMP 확장 `index.ts`가 이벤트에 배선합니다. 게이트 CLI는 `.omp/extensions/harness/gates/` (26)에 있는 stdin-JSON 프로그램입니다:
 
 | OMP 이벤트 | 게이트 | 역할 |
 |-----------|--------|------|
@@ -156,9 +156,11 @@ kickoff → startdev 흐름에서 자동으로 작동하는 장치들. 집행 �
 | `tool_result` (edit/write 성공) | write-tracker + backpressure-invalidator | 작성 파일 기록, 코드 수정 시 검증 상태 무효화 |
 | `tool_result` (bash) | backpressure-tracker / failure-tracker | 검증 명령 PASS/FAIL 기록 |
 | `tool_result` (bash 커밋·검증 / edit·write) | breadcrumb-tracker | 세션 재개용 breadcrumb 기록 (커밋·테스트·파일변경, no-LLM) |
+| `tool_result` (bash 커밋) | 착지 귀속 (`index.ts`) | 커밋이 만들어진 증거(출력의 git 요약 줄, 그 해시가 대상 리포에 없음)가 있는데 명령줄이 가리키는 리포는 커밋을 기록하지 않았고 HEAD도 그대로면 breadcrumb을 `BLOCKED` 대신 `ELSEWHERE`로 적고 결과에 `HARNESS WARNING`을 붙입니다 — 승인된 `.envrc`가 git을 다른 리포로 돌린 경우. 증거가 없으면(훅이 막은 커밋이 `\|\| true`·`; echo`로 가려진 경우 포함) 그대로 `BLOCKED`입니다 (#173) |
 | `before_agent_start` | kickoff-detector | 새 작업 감지 시 킥오프 리마인더 주입 |
 | `session_start` | harness-version-check | 원격 하네스 드리프트 알림 (24h 캐시), 훅 비활성·정책 shadow(비어 있지 않은 `.omp/AGENTS.md`) 프로브, omp 버전 변경 알림(UI가 있는 세션 시작에서 `.omp/state/omp-version.json` 기록과 비교, 변경당 1회) |
 | `session_start` | breadcrumb-surface | 최근 docs/sum 표면화 (고아 요약 해소, no-LLM) |
+| `session_start` · 첫 `before_agent_start` | `.envrc` 재지정 경고 (`index.ts` + `envrc-retarget.mjs`) | 세션에 적용되는 `.envrc`(세션 디렉터리에서 위로 가장 가까운 것)에 `GIT_DIR`·`GIT_WORK_TREE`·`GIT_INDEX_FILE`·`GIT_COMMON_DIR`·`CDPATH` 대입이 있으면 세션 시작 때 한 번 `HARNESS WARNING`을 냅니다 — omp `19.3.0`+의 direnv preflight가 명령에 합치는 환경은 commit-tripwire와 cross-repo guard가 보지 못합니다. 정적 검사이고 막지 않습니다 (#173) |
 
 커밋 계열은 git 경계에서 집행됩니다(어떤 철자·경로로 커밋해도, 사람 커밋도 동일):
 
