@@ -55,6 +55,8 @@ This repo ships its own enforcement layer as an **OMP extension**. The following
 |Commit-gate bypass declaration|`commitBypassTripwire` in `index.ts` (`--no-verify`/`-n`, `core.hooksPath`, `--git-dir`/`--work-tree`, retargeting `GIT_*`)|`.omp/extensions/harness/gates/git-commit-detect.mjs`|
 |Ungated-commit observation (non-blocking)|`.githooks/post-commit` + `.githooks/post-merge` advisories|`.githooks/`|
 
+**Loaded from the session directory only (#178).** omp discovers this repo's extension, `harness-*` rules and project settings (`.omp/config.yml`) in the `.omp/` of the directory a session starts in, never in a parent directory, so a session started elsewhere in the repo (a subdirectory) does not get them: the extension's session gates above do not run there, while the `.githooks/` hooks, which git runs, do not depend on it (pre-commit and post-commit were measured running). If your session directory has no `.omp/extensions/harness/`, tell the user that the repo's harness was not discovered there and continue the work from a session started in the directory that holds it.
+
 Commit enforcement runs at git's own boundary: **`.githooks/pre-commit`** invokes the `commit-gates`
 dispatcher in hook mode, so the four commit gates judge the staged index of the repo actually being
 committed to — for every spelling, and for human commits as well as agent ones. `core.hooksPath` must

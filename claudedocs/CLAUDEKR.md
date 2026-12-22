@@ -2,7 +2,7 @@
 warning_type: reference_only
 non_normative_reference_only: true
 last_sync_date: 2026-12-16
-status: synced
+status: stale
 source_of_truth: ../AGENTS.md
 source_commit_hash: a626227c27b1655a478770839eb64e91243171bc
 <!-- policy-sync-warning:end -->
@@ -65,6 +65,8 @@ source_commit_hash: a626227c27b1655a478770839eb64e91243171bc
 |로컬 아카이브 유출 방지(커밋 BLOCK / 푸시 BLOCK)|`archive-guard`(`commit-gates` 경유) + `.githooks/pre-push` + `compush`/`compr` 푸시 전 검사|`.omp/extensions/harness/gates/`, `.githooks/`|
 |커밋 게이트 우회 선언|`index.ts`의 `commitBypassTripwire`(`--no-verify`/`-n`, `core.hooksPath`, `--git-dir`/`--work-tree`, `GIT_*` 재지정)|`.omp/extensions/harness/gates/git-commit-detect.mjs`|
 |게이트를 거치지 않은 커밋 관찰(비차단)|`.githooks/post-commit` + `.githooks/post-merge` 권고|`.githooks/`|
+
+**세션 디렉터리에서만 로드됩니다(#178).** omp는 이 리포의 확장, `harness-*` 규칙, 프로젝트 설정(`.omp/config.yml`)을 세션이 시작된 디렉터리의 `.omp/`에서만 찾고 상위 디렉터리에서는 찾지 않습니다. 그래서 리포의 다른 곳(하위 디렉터리)에서 시작한 세션에는 이것들이 실리지 않습니다: 위 확장의 세션 게이트는 그곳에서 돌지 않고, git이 실행하는 `.githooks/` 훅은 이와 무관합니다(pre-commit·post-commit은 도는 것을 실측했습니다). 세션 디렉터리에 `.omp/extensions/harness/`가 없으면 리포의 하네스가 그곳에서 발견되지 않았다고 사용자에게 알리고, 그것이 있는 디렉터리에서 시작한 세션에서 작업을 이어 갑니다.
 
 커밋 집행은 git 자체 경계에서 돕니다: **`.githooks/pre-commit`**이 `commit-gates` 디스패처를 훅 모드로 호출하므로, 커밋 게이트 4종은 실제 커밋 대상 리포의 staged 인덱스를 판정합니다 — 어떤 철자로 호출하든, 사람 커밋이든 에이전트 커밋이든. `core.hooksPath`가 `.githooks`를 가리켜야 합니다(bootstrap/migrate가 설정). 명령 계층에는 위의 우회 tripwire만 남습니다. 통합 경로(merge 자동 커밋, cherry-pick, revert, rebase)는 의도적으로 차단하지 않습니다 — 원 커밋 시점에 이미 게이트를 통과한 커밋을 옮기는 것이고, post-commit/post-merge 권고가 관찰합니다. 나머지 게이트는 `.omp/extensions/harness/index.ts`가 배선합니다(OMP 이벤트: `tool_call`, `tool_result`, `before_agent_start`, `session_start`). 게이트는 PATH의 `node`가 필요하며, pre-commit 훅은 node가 없으면 **fail-closed**입니다(`OMP_NODE_BIN`이 nvm/GUI/cron 환경의 탈출구). in-process mermaid 검사는 node가 필요 없습니다. 알려진 잔존(sparse-checkout, `stash`, `--no-verify`, 관할 밖 리포)은 `rule://harness-harness_integration_contract`([`.omp/rules/harness-harness_integration_contract.md`](../.omp/rules/harness-harness_integration_contract.md))에 열거돼 있습니다.
 
