@@ -149,6 +149,7 @@ kickoff → startdev 흐름에서 자동으로 작동하는 장치들. 집행 �
 | `tool_call` (bash) | destructive-guard | 위험 명령(rm -rf, 강제 푸시 등) 경고 |
 | `tool_call` (bash) | commit-tripwire (`index.ts`) | 커밋 게이트 **우회 선언** 차단 — `--no-verify`/`-n`, `core.hooksPath` 재지정, `--git-dir`/`--work-tree`, 리타게팅 `GIT_*` |
 | `tool_call` (bash) | cross-repo guard (`index.ts` + `cross-repo.mjs`) | 규율·하네스를 가진 외부 리포 대상 `git commit`/`git push` 차단(`git -C X`, `cd X &&`, bash -c; 해석 불가는 fail-closed) + 리터럴 경로 mutation(rm/mv/cp/tee/sed -i/리다이렉션)의 ① 판정 (#15 ②) — 규율·하네스 없는 리포(sum-vault)는 관할 밖 통과 |
+| `tool_call` (bash) | 진행 중 검증 차단 (`index.ts`) | 같은 메시지에서 결과가 아직 기록되지 않은 검증 bash 호출이 있으면 `git commit` 차단 — omp `19.4.2`+는 한 메시지의 호출을 동시에 시작해 pre-commit 훅이 그 검증 이전 상태를 읽습니다. 검증 결과를 본 뒤 다음 메시지에서 커밋합니다 (#172) |
 | `tool_call` (mcp__*) | mcp-gate | 파괴적 MCP 호출 경고 |
 | `tool_result` (read) | read-tracker | 읽은 파일 기록 |
 | `tool_result` (grep/ast_grep) | read-tracker | 검색이 `[path#TAG]` 앵커를 발급한 파일 기록 (배치 1회 스폰) |
