@@ -1,10 +1,10 @@
 <!-- policy-sync-warning:start -->
 warning_type: reference_only
 non_normative_reference_only: true
-last_sync_date: 2026-12-16
-status: stale
+last_sync_date: 2026-12-22
+status: synced
 source_of_truth: ../AGENTS.md
-source_commit_hash: a626227c27b1655a478770839eb64e91243171bc
+source_commit_hash: e1c76df8cbe2f16e5caaec6ad02b19b7654c1d16
 <!-- policy-sync-warning:end -->
 
 # AGENTS.md 한국어 미러 (에이전트 규칙 - 계층형)
