@@ -1,68 +1,81 @@
-name: parallel-verification-commit-block-172
-status: done
-completed: 2026-12-21
+name: envrc-git-retarget-warning-173
+status: approved
 version: 1
-task_id: "20261221-072324-f304"
-# gh-loop worker Stage 2에 따라 이슈 #172 본문(배경, 2026-12-18 실측, 영향, 비범위)과 사용자 결정 댓글 두 건을 명세로
-# 삼습니다. (1) "세션에서 직접 결정함"(2026-12-21, issuecomment-7903124438, session-decision:203b7978) — 본문의 결정
-# 요청은 C(판정 불가로 막기)입니다. (2) "dispatch 전 사용자 결정 — 수용 기준과 확인 문장"(2026-12-21,
-# issuecomment-7904551703, session-decision:pre-dispatch-172) — 이슈 본문에 AC가 없으므로 아래 AC1~AC4·확인 문장·비범위는
-# 그 댓글의 것을 그대로 옮겼습니다. 두 댓글이 사용자 승인 명세이므로 처음부터 approved로 씁니다. 직전 완료
-# seed(omp-19x-measurements-163)는 git 이력에 보존합니다.
+task_id: "20261222-054113-2157"
+# gh-loop worker Stage 2에 따라 이슈 #173 본문(배경, 2026-12-18 실측, 영향, 재지 않은 것)과 사용자 결정 댓글 두 건을
+# 명세로 삼습니다. (1) "세션에서 직접 결정함"(2026-12-21, issuecomment-7903124837, session-decision:28f533d9) — 본문의
+# 결정 요청은 B + D(경고 + 착지 귀속 보강)입니다. (2) "dispatch 전 사용자 결정 — D의 조건, 수용 기준, 픽스처
+# 준비"(2026-12-22, issuecomment-7938147920, session-decision:pre-dispatch-173) — D의 조건을 "커밋이 만들어진 증거가 있고
+# 세션 HEAD가 그대로일 때만"으로 좁혔고, 이슈 본문에 AC가 없으므로 아래 AC1~AC5·확인 문장·비범위는 그 댓글의 것을 그대로
+# 옮겼습니다. 두 댓글이 사용자 승인 명세이므로 처음부터 approved로 씁니다. 직전 완료
+# seed(parallel-verification-commit-block-172)는 git 이력에 보존합니다.
 goal: >
-  #172: omp 19.4.2+는 한 assistant 메시지의 도구 호출을 동시에 시작하는데, 검증 결과는 그 bash 호출의 `tool_result`에서
-  기록되고 `backpressure-gate`는 커밋 호출 안의 pre-commit 훅에서 그 기록을 읽습니다. 그래서 검증과 `git commit`이 한
-  메시지에 오면 훅이 그 검증 이전 상태를 판정해, 실패한 검증과 같은 메시지의 커밋이 착지했습니다(#163 U2 (a)). 결정 C에
-  따라, 결과가 아직 기록되지 않은 검증 bash 호출이 있는 동안 온 `git commit`을 `tool_call`에서 BLOCK하고 "검증 결과를 본
-  뒤 다음 메시지에서 커밋"을 안내합니다. 확인 문장: 한 메시지에 실패하는 검증과 `git commit`을 함께 보내면 커밋이
-  `HARNESS BLOCK`으로 막혀요.
+  #173: omp 19.3.0+는 bash 호출마다 direnv preflight로 승인된 `.envrc`의 환경을 명령에 합치는데 `event.input`은
+  `{ command }`뿐이라, `.envrc`가 내보낸 `GIT_DIR`·`GIT_WORK_TREE`는 커밋 tripwire·cross-repo 가드·커밋 착지 귀속의 어느
+  판정에도 들어가지 않습니다. 그래서 세션 리포에서 친 평범한 `git commit`이 다른 리포에 착지하고 세션 breadcrumb은
+  `BLOCKED`로 남았습니다(#163 U4). 결정 B + D에 따라, 그런 `.envrc`가 적용되는 세션은 시작 때 `HARNESS WARNING`을 내고,
+  커밋이 만들어진 증거가 있는데 세션 HEAD가 그대로인 커밋은 breadcrumb을 새 결과로 적고 도구 결과에 경고를 붙입니다.
+  커밋·푸시는 막지 않습니다. 확인 문장: `.envrc`가 `GIT_DIR`을 다른 리포로 돌린 세션은 시작 때 `HARNESS WARNING`을 내고,
+  그 세션에서 다른 리포에 착지한 커밋은 breadcrumb에 `BLOCKED`로 남지 않아요.
 constraints:
-  - "구현 방향은 결정 C(판정 불가로 막기)입니다. 기다리는 안(B)과 문서화만 하는 안(A)은 택하지 않습니다."
-  - "결정 C가 정하지 않은 설계 선택은 비범위·AC와 충돌하지 않는 가장 보수적인 쪽으로 정하고 PR 본문에 적습니다."
-  - "AC3의 실측은 `/tmp`의 임시 픽스처에서 omp 19.7.1로 하고, 이 워크트리와 메인 체크아웃의 `.omp/harness-state/`와 호스트 설정(`~/.omp`)을 실측으로 바꾸지 않습니다."
+  - "구현 방향은 결정 B + D입니다. 문서화만 하는 안(A)과 커밋·푸시를 막는 안(C)은 택하지 않습니다."
+  - "D의 조건은 좁힌 쪽입니다: 커밋이 만들어진 증거가 있고 세션 HEAD가 그대로일 때만 새 결과로 적습니다. 증거가 없으면(훅이 막은 커밋이 `|| true`·`; echo`로 가려진 경우 포함) 지금처럼 `BLOCKED`입니다."
+  - "결정이 정하지 않은 설계 선택(적용되는 `.envrc`의 범위, 경고의 빈도, 증거의 형태, 새 결과를 `gh-loop-detect`가 읽는 방식)은 비범위·AC와 충돌하지 않는 가장 보수적인 쪽으로 정하고 PR 본문에 적습니다."
+  - "AC4의 실측은 `/tmp`의 임시 픽스처에서 omp 19.7.1로 하고, 이 워크트리와 메인 체크아웃의 `.omp/harness-state/`와 호스트 설정(`~/.omp`)을 실측으로 바꾸지 않습니다. `direnv allow`는 `XDG_DATA_HOME`·`XDG_CONFIG_HOME`을 `/tmp`로 돌린 채로만 합니다."
+  - "픽스처 준비 커밋의 스크립트 실행은 `/tmp`의 일회용 복제본에 한해 허용됐습니다. 그 범위 밖에서 하네스 가드가 막으면 돌아가지 않고 결정 요청으로 묻습니다."
   - "중첩 세션에서 `report_issue`가 호출되지 않게 합니다(설정 오버레이·환경 변수·캡처 확장의 차단·프롬프트 금지)."
   - "관측하지 못한 것은 추정으로 채우지 않고 \"재지 못함\"과 이유로 적습니다."
   - "버전 범프·태그·머지·force-push는 하지 않습니다."
 acceptance_criteria:
   - id: AC1
-    title: "검증 bash 호출의 결과가 아직 오지 않은 동안 온 `git commit`의 `tool_call`이 BLOCK되고, 안내문이 \"검증 결과를 본 뒤 다음 메시지에서 커밋\"을 말해요(RED→GREEN 테스트, 실패하는 검증과 통과하는 검증 모두)."
+    title: "(B) 세션에 적용되는 `.envrc`에 `GIT_DIR`·`GIT_WORK_TREE`·`GIT_INDEX_FILE`·`GIT_COMMON_DIR`·`CDPATH` 대입이 있으면 세션 시작 때 변수 이름과 파일 경로를 담은 `HARNESS WARNING`이 나와요. 그런 대입이 없거나 `.envrc`가 없으면 아무것도 내지 않아요(RED→GREEN 테스트)."
   - id: AC2
-    title: "막지 않아야 하는 경우가 테스트로 고정돼요 — 검증 결과가 온 뒤의 커밋, 검증이 아닌 bash 호출과 함께 온 커밋, 커밋이 아닌 git 명령."
+    title: "(D) 커밋이 만들어진 증거가 있고 세션 리포의 HEAD가 그대로인 커밋은 breadcrumb이 `BLOCKED`가 아닌 새 결과로 적히고 도구 결과에 경고가 붙어요(RED→GREEN 테스트)."
   - id: AC3
-    title: "omp 19.7.1 픽스처에서 u2a5 형태(한 메시지에 실패하는 테스트 + `git commit`)를 다시 돌려 커밋이 착지하지 않는 것을 재고, 계약 문서 Known residual surfaces의 U2 (a) 항목을 \"충돌\"에서 닫힌 것으로 고쳐요."
+    title: "훅이 막은 커밋은 exit code가 가려져도(`|| true`, `; echo`) 지금처럼 `BLOCKED`로 적히고 `gh-loop-detect`가 계속 잡아요(테스트로 고정)."
   - id: AC4
+    title: "omp 19.7.1 픽스처에서 #163 U4 형태(세션 리포의 승인된 `.envrc`가 `GIT_DIR`·`GIT_WORK_TREE`를 다른 리포로 내보냄)를 다시 돌려 세션 시작 경고와 새 breadcrumb을 재고, 계약 문서 Known residual surfaces의 U4를 \"conflict (#173)\"에서 고쳐요. 커밋이 다른 리포에 착지하는 것 자체는 막지 않으므로 그 점은 잔존면으로 남겨 적어요."
+  - id: AC5
     title: "하네스 suite와 `node scripts/docs-drift`가 통과해요."
 out_of_scope:
-  - "같은 메시지의 `read` + `write` 거짓 차단(잔존면)."
-  - "검증이 60초 전경 창을 넘겨 기록되지 않는 것(#40·#161)."
-  - "bash로 한 파일 변경이 `backpressure-status`를 무효화하지 않는 것."
-  - "한 bash 호출 안의 `테스트; git commit`(한 호출 안의 직렬 실행)은 건드리지 않아요."
+  - "커밋·푸시 차단(본문의 C — 고르지 않았어요)."
+  - "`source_env`·계산된 값·`.env`(`direnv.toml`의 `load_dotenv`) 경로. 경고는 정적 검사예요."
+  - "#171(`event.input.env` 리더), #156(cross-repo `cd` 모델)."
 assumptions:
-  - "\"진행 중인 검증\"은 자기 `tool_call`을 통과했고 그 `tool_result`의 판정이 아직 기록되지 않은 bash 호출입니다. 검증 여부는 트래커와 같은 `classifyVerification`(그 줄이 도는 리포의 `verify-commands.json` 포함)으로 가립니다."
-  - "omp는 한 메시지의 배치가 끝난 뒤에야 다음 provider 요청을 보내므로 `turn_start`에서 남은 등록을 비웁니다(차단·거부된 호출은 `tool_result`를 내지 않습니다 — `omp://extensions.md`)."
-  - "확장 팩토리는 세션마다 다시 바인딩되므로(`omp://extensions.md`) 진행 중 집합은 세션 하나의 것입니다. 다른 세션(서브에이전트)의 검증은 같은 메시지가 아닙니다."
-  - "실측 환경은 omp 19.7.1, 이 호스트(WSL2), 2026-12-21입니다. 픽스처는 이 리포(`b4ff1c2`)를 `/tmp/ghloop172/`에 복제한 것이고 중첩 세션은 `omp -p --no-session --tools=bash`(운전 모델 `anthropic/claude-fable-5-1`, thinking low)입니다."
+  - "\"세션에 적용되는 `.envrc`\"는 direnv가 세션 디렉터리에서 고르는 파일, 곧 그 디렉터리에서 위로 가장 가까운 `.envrc`입니다(omp 내장 direnv 2.38.2의 `direnv export`와 중첩 세션으로 쟀습니다). 승인 여부와 `bash.direnv` 설정은 가리지 않습니다 — 승인 전 파일은 `direnv allow` 한 번이면 적용되고, `--config` 오버레이는 세션 밖에서 볼 수 없습니다."
+  - "경고는 세션마다 한 번입니다: `session_start`에서 사람에게(UI가 없으면 확장 로거), 그 세션의 첫 `before_agent_start`에서 에이전트 루프마다. 정당하게 그 변수를 쓰는 리포가 매 턴 경고를 받지 않게 하려는 선택이고, 커밋 시점의 경고(D)가 두 번째 알림입니다."
+  - "\"커밋이 만들어진 증거\"는 도구 출력의 `git commit` 요약 줄(`[<브랜치> <해시>] …`, 첫 줄, 해시 7~64자리)이고, 그 해시의 객체가 명령줄이 가리키는 리포에 없어야 합니다(`git rev-parse --disambiguate=<해시>`가 exit 0에 빈 출력). \"세션 HEAD가 그대로\"는 스냅샷이 지켜본 리포(평범한 커밋이면 세션 리포)가 커밋을 기록하지 않았고 그 HEAD가 호출 전과 같다는 뜻입니다."
+  - "새 breadcrumb 결과는 `ELSEWHERE`이고 해시는 `printed` 키에 적습니다(`hash`는 \"이 리포의 커밋\"을 뜻하므로 쓰지 않습니다). `gh-loop-detect`는 `ELSEWHERE`를 실패한 커밋으로 세지 않습니다 — 커밋은 만들어졌습니다."
+  - "실측 환경은 omp 19.7.1, 이 호스트(WSL2), 2026-12-22입니다. 픽스처는 이 리포(`dba4d70`)를 `/tmp/ghloop173/`에 복제한 것이고 중첩 세션은 `omp -p --no-session --no-title --tools=bash`(운전 모델 `anthropic/claude-fable-5-1`, thinking low)입니다."
 risks:
-  - "통과하는 검증과 함께 온 커밋도 한 번 막힙니다(결정 C가 받아들인 비용). 위험도와 커밋 대상 리포를 가리지 않습니다."
-  - "메시지에서 커밋이 검증보다 먼저 온 경우는 막지 않습니다. 직렬 실행과 판정이 같아 판정 불가가 아니라고 보았고, 계약 문서에 그대로 둔 것으로 적습니다."
-  - "서브에이전트 세션, eval 셀의 중첩 호출, 실제 승인 거부·중단은 실측하지 못했고 핸들러 테스트와 omp 문서에 기대어 있습니다."
-  - "`turn_start`가 오지 않는 세션 형태가 있다면 결과 없는 검증 호출이 그 세션의 커밋을 계속 막습니다(fail-closed). print 모드에서는 매 provider 요청 앞에서 오는 것을 쟀습니다."
+  - "커밋이 다른 리포에 착지하는 것 자체는 막지 않습니다(결정 C를 택하지 않은 비용). 경고는 안내일 뿐입니다."
+  - "경고는 정적 검사라 놓치는 형태(`source_env`, 계산된 이름, `path_add CDPATH`, `.env`)와 과하게 잡는 형태(문자열·heredoc 안의 대입, 승인되지 않은 `.envrc`, `bash.direnv: off`)가 있습니다."
+  - "증거가 요약 줄뿐이라 `git commit -q`, 요약 줄이 잘린 출력, `core.abbrev` 7 미만이면 다른 리포에 착지한 커밋도 `BLOCKED`로 남습니다. 반대로 같은 호출에서 다른 리포에 커밋을 만든 다른 명령(`git -C other cherry-pick`)의 요약 줄은 가려진 차단을 `ELSEWHERE`로 바꿉니다."
+  - "인터랙티브 세션의 `ctx.ui.notify`, 서브에이전트·advisor 루프, 한 바인딩 안에서 다시 오는 `session_start`는 실측하지 못했고 핸들러 테스트에 기대어 있습니다."
 references:
-  - path: https://github.com/rae-hugo-kim/pylon/issues/172
-    reason: "명세(배경·실측·영향·비범위)와 사용자 결정 댓글 두 건(issuecomment-7903124438 결정 C, issuecomment-7904551703 AC·확인 문장·비범위)"
+  - path: https://github.com/rae-hugo-kim/pylon/issues/173
+    reason: "명세(배경·실측·영향)와 사용자 결정 댓글 두 건(issuecomment-7903124837 결정 B + D, issuecomment-7938147920 D의 조건·AC·확인 문장·비범위·픽스처 준비 허용)"
+  - path: .omp/extensions/harness/gates/envrc-retarget.mjs
+    reason: "세션 시작 프로브 — 적용되는 `.envrc` 찾기와 정적 대입 판독(AC1)"
   - path: .omp/extensions/harness/index.ts
-    reason: "bash `tool_call`·`tool_result` 핸들러 — 진행 중 검증 등록·해제와 커밋 차단"
-  - path: .omp/extensions/harness/tests/parallel-verification-commit.test.mjs
-    reason: "AC1·AC2 핸들러 테스트"
+    reason: "`session_start`·`before_agent_start` 배선(AC1), bash `tool_result`의 착지 귀속(`landedElsewhere`, AC2·AC3)"
+  - path: .omp/extensions/harness/gates/breadcrumb-tracker.mjs
+    reason: "breadcrumb 결과 `ELSEWHERE`(AC2)"
+  - path: .omp/extensions/harness/gh-loop-detect.mjs
+    reason: "`BLOCKED`는 계속 finding, `ELSEWHERE`는 아님(AC3)"
+  - path: .omp/extensions/harness/tests/envrc-retarget.test.mjs
+    reason: "AC1 테스트"
+  - path: .omp/extensions/harness/tests/commit-landed-handlers.test.mjs
+    reason: "AC2·AC3 핸들러 테스트"
   - path: .omp/rules/harness-harness_integration_contract.md
-    reason: "Required Gates 6의 in-flight verification block, Known residual surfaces U2 (a)"
+    reason: "Required Gates 1의 `.envrc` retarget warning, §3 \"A commit made elsewhere\", Known residual surfaces U4(AC4)"
   - path: CHANGELOG.md
-    reason: "`[Unreleased]`의 fix(harness) #172 항목"
+    reason: "`[Unreleased]`의 fix(harness) #173 항목"
   - path: README.md
-    reason: "집행 지점 표의 `tool_call` (bash) 행"
+    reason: "집행 지점 표의 두 행과 gates 개수(README.en.md는 개수만)"
 estimate:
   risk: high
-  files: 7
+  files: 9
   depth: high
   model: anthropic/claude-fable-5-2
   effort: high
