@@ -44,13 +44,13 @@ out_of_scope:
 assumptions:
   - "\"세션에 적용되는 `.envrc`\"는 direnv가 세션 디렉터리에서 고르는 파일, 곧 그 디렉터리에서 위로 가장 가까운 `.envrc`입니다(omp 내장 direnv 2.38.2의 `direnv export`와 중첩 세션으로 쟀습니다). 승인 여부와 `bash.direnv` 설정은 가리지 않습니다 — 승인 전 파일은 `direnv allow` 한 번이면 적용되고, `--config` 오버레이는 세션 밖에서 볼 수 없습니다."
   - "경고는 세션마다 한 번입니다: `session_start`에서 사람에게(UI가 없으면 확장 로거), 그 세션의 첫 `before_agent_start`에서 에이전트 루프마다. 정당하게 그 변수를 쓰는 리포가 매 턴 경고를 받지 않게 하려는 선택이고, 커밋 시점의 경고(D)가 두 번째 알림입니다."
-  - "\"커밋이 만들어진 증거\"는 도구 출력의 `git commit` 요약 줄(`[<브랜치> <해시>] …`, 첫 줄, 해시 7~64자리)이고, 그 해시의 객체가 명령줄이 가리키는 리포에 없어야 합니다(`git rev-parse --disambiguate=<해시>`가 exit 0에 빈 출력). \"세션 HEAD가 그대로\"는 스냅샷이 지켜본 리포(평범한 커밋이면 세션 리포)가 커밋을 기록하지 않았고 그 HEAD가 호출 전과 같다는 뜻입니다."
+  - "\"커밋이 만들어진 증거\"는 exit 0으로 끝난 호출의 도구 출력에 정확히 하나 있는 `git commit` 요약 줄(`[<브랜치> <해시>] …`, 해시 7~64자리에 16진 글자 포함)이고, 그 해시의 객체가 명령줄이 가리키는 리포에 없어야 합니다(`git rev-parse --disambiguate=<해시>`가 exit 0에 빈 출력). \"세션 HEAD가 그대로\"는 스냅샷이 지켜본 리포(평범한 커밋이면 세션 리포)가 커밋을 기록하지 않았고 그 HEAD가 호출 전과 같다는 뜻입니다. exit 0과 \"하나\", 글자 조건은 리뷰 r1 뒤에 더했습니다."
   - "새 breadcrumb 결과는 `ELSEWHERE`이고 해시는 `printed` 키에 적습니다(`hash`는 \"이 리포의 커밋\"을 뜻하므로 쓰지 않습니다). `gh-loop-detect`는 `ELSEWHERE`를 실패한 커밋으로 세지 않습니다 — 커밋은 만들어졌습니다."
   - "실측 환경은 omp 19.7.1, 이 호스트(WSL2), 2026-12-22입니다. 픽스처는 이 리포(`dba4d70`)를 `/tmp/ghloop173/`에 복제한 것이고 중첩 세션은 `omp -p --no-session --no-title --tools=bash`(운전 모델 `anthropic/claude-fable-5-1`, thinking low)입니다."
 risks:
   - "커밋이 다른 리포에 착지하는 것 자체는 막지 않습니다(결정 C를 택하지 않은 비용). 경고는 안내일 뿐입니다."
   - "경고는 정적 검사라 놓치는 형태(`source_env`, 계산된 이름, `path_add CDPATH`, `.env`)와 과하게 잡는 형태(문자열·heredoc 안의 대입, 승인되지 않은 `.envrc`, `bash.direnv: off`)가 있습니다."
-  - "증거가 요약 줄뿐이라 `git commit -q`, 요약 줄이 잘린 출력, `core.abbrev` 7 미만이면 다른 리포에 착지한 커밋도 `BLOCKED`로 남습니다. 반대로 같은 호출에서 다른 리포에 커밋을 만든 다른 명령(`git -C other cherry-pick`)의 요약 줄은 가려진 차단을 `ELSEWHERE`로 바꿉니다."
+  - "증거가 exit 0인 호출의 요약 줄 하나뿐이라 `git commit -q`, 요약 줄이 잘린 출력, `core.abbrev` 7 미만, 글자 없는 해시(27개 중 1개), 같은 호출의 두 번째 커밋, 뒤따른 명령의 실패(`git commit … && npm test`)에서는 다른 리포에 착지한 커밋도 `BLOCKED`로 남습니다. 반대로 exit 0인 호출에서 다른 리포에 커밋을 만든 다른 명령(`git -C other cherry-pick`, `git submodule foreach`)의 요약 줄 하나는 가려진 차단을 `ELSEWHERE`로 바꿉니다."
   - "인터랙티브 세션의 `ctx.ui.notify`, 서브에이전트·advisor 루프, 한 바인딩 안에서 다시 오는 `session_start`는 실측하지 못했고 핸들러 테스트에 기대어 있습니다."
 references:
   - path: https://github.com/rae-hugo-kim/pylon/issues/173

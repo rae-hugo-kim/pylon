@@ -12,9 +12,10 @@
 //     `.envrc` at or above it (measured with omp's embedded direnv 2.38.2: from
 //     `parent/child/grand`, `direnv export` loaded `parent/.envrc`);
 //   - only literal assignments to the five names are read. `source_env` / `source_up` /
-//     `dotenv`, a name built at run time, `path_add CDPATH …`, `export "GIT_DIR=…"` and the
-//     `.env` route (`load_dotenv`) are not seen; a match inside a string, a heredoc or after a
-//     trailing `#` is reported all the same;
+//     `dotenv`, a name built at run time, `path_add CDPATH …`, `read` / `printf -v` into the
+//     name, a bare `export NAME` of a value set some other way, and the `.env` route
+//     (`load_dotenv`) are not seen; a match inside a string (`echo "GIT_DIR=…"`), a heredoc,
+//     after a trailing `#`, or as a one-command prefix is reported all the same;
 //   - whether the file is approved (`direnv allow`) and whether `bash.direnv` is `off` are not
 //     judged: an unapproved file is one `direnv allow` away from applying, and a `--config`
 //     overlay is invisible to anything but the session itself.
@@ -26,9 +27,11 @@ import { dirname, join, resolve } from 'node:path';
 export const RETARGET_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'CDPATH'];
 
 // `NAME=` / `NAME+=` as a word of its own: at the start of the line or after whitespace or a
-// command separator — `export A=1 GIT_DIR=x`, `declare -x CDPATH=…`, `use nix; GIT_DIR=x`.
-// `$GIT_DIR`, `MY_GIT_DIR=`, `GIT_DIRS=` and `--git-dir=` are not assignments to the name.
-const ASSIGNMENT_RE = new RegExp(`(?:^|[\\s;&|(])(${RETARGET_VARS.join('|')})\\+?=`, 'g');
+// command separator — `export A=1 GIT_DIR=x`, `declare -x CDPATH=…`, `use nix; GIT_DIR=x` —
+// and the quoted and default-assignment spellings bash also takes: `export "GIT_DIR=x"`,
+// `export 'GIT_DIR'=x`, `: ${GIT_DIR:=x}` (review r1). `$GIT_DIR`, `${GIT_DIR:-x}`,
+// `MY_GIT_DIR=`, `GIT_DIRS=` and `--git-dir=` are not assignments to the name.
+const ASSIGNMENT_RE = new RegExp(`(?:^|[\\s;&|({"'])(${RETARGET_VARS.join('|')})["']?[+:]?=`, 'g');
 
 /** An `.envrc` is a few lines; past this the file is not read (and nothing is reported). */
 const MAX_ENVRC_BYTES = 1024 * 1024;
@@ -57,13 +60,17 @@ function nearestEnvrc(cwd) {
 
 /**
  * The session-start warning for a session rooted at `cwd`, or null when the applicable
- * `.envrc` (if any) assigns none of the names. Never throws.
+ * `.envrc` (if any) assigns none of the names. Never throws: whatever the lookup or the read
+ * cannot answer (a file removed in between, an unusable `cwd`) is "nothing to report".
  */
 export function envrcRetargetWarning(cwd) {
-  const envrc = nearestEnvrc(cwd);
-  if (!envrc || envrc.size > MAX_ENVRC_BYTES) return null;
+  let envrc;
   let vars;
-  try { vars = retargetVars(readFileSync(envrc.file, 'utf-8')); } catch { return null; }
+  try {
+    envrc = nearestEnvrc(cwd);
+    if (!envrc || envrc.size > MAX_ENVRC_BYTES) return null;
+    vars = retargetVars(readFileSync(envrc.file, 'utf-8'));
+  } catch { return null; }
   if (!vars.length) return null;
   return `HARNESS WARNING: \`${envrc.file}\` assigns ${vars.join(', ')}. ` +
     "omp's bash tool loads an approved `.envrc` into every command (`bash.direnv`), so `git` and `cd` in this session " +

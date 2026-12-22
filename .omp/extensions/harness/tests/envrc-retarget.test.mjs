@@ -40,6 +40,12 @@ test('retargetVars: the five names, in every literal assignment spelling', () =>
   assert.deepEqual(retargetVars('use nix; export GIT_DIR=x\n'), ['GIT_DIR']);
   assert.deepEqual(retargetVars('export \\\n  GIT_DIR=/e/.git\n'), ['GIT_DIR'], 'a continued export');
   assert.deepEqual(retargetVars('export GIT_DIR=/e/.git\r\nexport CDPATH=/x\r\n'), ['GIT_DIR', 'CDPATH'], 'CRLF file');
+  // Quoted and default-assignment spellings bash takes as well (review r1).
+  assert.deepEqual(retargetVars('export "GIT_DIR=/e/.git"\n'), ['GIT_DIR']);
+  assert.deepEqual(retargetVars("declare -x 'GIT_WORK_TREE=/e'\n"), ['GIT_WORK_TREE']);
+  assert.deepEqual(retargetVars("export 'GIT_WORK_TREE'=/e\n"), ['GIT_WORK_TREE']);
+  assert.deepEqual(retargetVars(': ${GIT_DIR:=/e/.git}\nexport GIT_DIR\n'), ['GIT_DIR']);
+  assert.deepEqual(retargetVars(': "${CDPATH=/srv}"\n'), ['CDPATH']);
 });
 
 test('retargetVars: names are reported once, in a fixed order', () => {
@@ -50,6 +56,7 @@ test('retargetVars: nothing for other variables, look-alikes, reads and comment 
   assert.deepEqual(retargetVars('export PATH=$PWD/bin:$PATH\nexport GIT_AUTHOR_NAME=x\nexport GIT_SSH_COMMAND="ssh -i k"\n'), []);
   assert.deepEqual(retargetVars('export MY_GIT_DIR=/x\nexport XCDPATH=/x\nexport GIT_DIRS=/x\n'), []);
   assert.deepEqual(retargetVars('echo "$GIT_DIR"\n[ "$GIT_DIR" = x ] && true\nunset GIT_DIR\ngit --git-dir=/x status\n'), []);
+  assert.deepEqual(retargetVars('echo "${GIT_DIR:-unset}" "${GIT_DIR:+set}"\nexport GIT_DIR\nread -r GIT_DIR < f\n'), [], 'reads, a bare export and `read` are not literal assignments');
   assert.deepEqual(retargetVars('# export GIT_DIR=/e/.git\n   # GIT_WORK_TREE=/e\n'), []);
   assert.deepEqual(retargetVars(''), []);
 });
@@ -163,4 +170,20 @@ test('AC1 wiring: a headless session (no UI) still briefs the agent; without the
     assert.deepEqual(calls.filter((c) => /envrc/.test(c.message)), []);
     assert.equal(await fresh.before_agent_start[0]({}, { cwd: quiet, ...HUMAN(calls) }), undefined);
   });
+});
+
+test('wiring: each agent loop is briefed once — another loop on the same handlers (an advisor) neither spends nor repeats the main loop\'s warning', async () => {
+  await withRoot(async (root) => {
+    const { handlers } = await loadHarness();
+    const s = dir(root, 'S');
+    writeFileSync(join(s, '.envrc'), 'export GIT_DIR=/e/.git\n');
+    const as = (id) => ({ cwd: s, hasUI: false, agent: { id } });
+    await handlers.session_start[0]({}, as('Main'));
+    const warned = async (id) => /assigns GIT_DIR\./.test((await handlers.before_agent_start[0]({}, as(id)))?.message?.content ?? '');
+    assert.deepEqual([await warned('advisor'), await warned('Main'), await warned('Main'), await warned('advisor')], [true, true, false, false]);
+  });
+});
+
+test('envrcRetargetWarning never throws: an unusable cwd is "nothing to report" (review r1)', () => {
+  for (const cwd of [undefined, null, 42, {}]) assert.equal(envrcRetargetWarning(cwd), null, String(cwd));
 });

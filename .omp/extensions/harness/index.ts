@@ -370,27 +370,31 @@ async function recordedOutcome(snap: HeadSnapshot, after: string | null): Promis
 /**
  * #173 — the summary line `git commit` prints for a commit it made: `[main 1a2b3c4] subject`,
  * `[main (root-commit) 1a2b3c4] …`, `[detached HEAD 1a2b3c4] …`. Group 1 is the abbreviated
- * hash: 7+ hex digits (git's default floor — a shorter `core.abbrev` yields no evidence), so a
- * hook's `[pid 1234] …` is not one.
+ * hash: 7+ hex digits (git's default floor — a shorter `core.abbrev` yields no evidence) of
+ * which at least one is a letter. A hook's `[pid 1234567] …`, `[lint 20261222] …` is a
+ * decimal token and reads the same as an all-decimal hash, so neither counts (review r1); the
+ * price is the 1 seven-digit hash in 27 that carries no letter.
  */
-const COMMIT_SUMMARY_RE = /^\[[^\]\n]*? ([0-9a-f]{7,64})\](?: |$)/m;
+const COMMIT_SUMMARY_RE = /^\[[^\]\n]*? ((?=\d*[a-f])[0-9a-f]{7,64})\](?: |$)/gm;
 
 /**
  * #173 (decision D, narrowed by the user on 2026-12-22): evidence that a commit WAS made
- * although the watched repo recorded none and its HEAD did not move — the hash of the first
- * commit summary line in the tool output, when `dir` holds no object of that name. That is
- * the shape an approved `.envrc` exporting GIT_DIR / GIT_WORK_TREE produces (omp's direnv
- * preflight hands git an environment `event.input` never shows — #163 U4): the commit lands in
- * another repo and prints its summary here. Anything short of it stays "not landed" (BLOCKED):
- * a hook-blocked commit behind `|| true` / `; echo` prints no summary line, `-q` or a `| tail`
- * that cuts the line leaves nothing to read, and a hash this repo does hold (a `cherry-pick`
- * beside the blocked commit, a sibling worktree of the same repo) is not "elsewhere".
- * `--disambiguate` prints every object whose name starts with the prefix: no output on exit 0
- * is the only answer read as absent — a git error or timeout is not.
+ * although the watched repo recorded none and its HEAD did not move — the tool output carries
+ * exactly ONE commit summary line, and `dir` holds no object of its hash. That is the shape
+ * an approved `.envrc` exporting GIT_DIR / GIT_WORK_TREE produces (omp's direnv preflight
+ * hands git an environment `event.input` never shows — #163 U4): the commit lands in another
+ * repo and prints its summary here. Anything short of it stays "not landed" (BLOCKED): a
+ * hook-blocked commit behind `|| true` / `; echo` prints no summary line, `-q` or a `| tail`
+ * that cuts the line leaves nothing to read, two such lines do not say which one is this
+ * commit's, and a hash this repo does hold (a `cherry-pick` beside the blocked commit, a
+ * sibling worktree of the same repo) is not "elsewhere". `--disambiguate` prints every object
+ * whose name starts with the prefix: no output on exit 0 is the only answer read as absent —
+ * a git error or timeout is not. The caller asks only for a call that exited 0.
  */
 async function landedElsewhere(dir: string, output: string): Promise<string | undefined> {
-	const hash = COMMIT_SUMMARY_RE.exec(output)?.[1];
-	if (!hash) return undefined;
+	const summaries = [...output.matchAll(COMMIT_SUMMARY_RE)];
+	if (summaries.length !== 1) return undefined;
+	const hash = summaries[0][1];
 	const { status, out } = await gitQuery(dir, ["rev-parse", `--disambiguate=${hash}`]);
 	return status === 0 && !out ? hash : undefined;
 }
@@ -844,8 +848,10 @@ export default function harness(pi: HarnessExtensionApi): void {
 				const commit = isGitCommit(command) ? await commitOutcome(event) : null;
 				const landed = commit ? (commit.landed ?? !bashRunFailed(event)) : false;
 				// #173: a commit that was made, but not in the repo the command line targets, is
-				// neither blocked nor this repo's — recorded and reported as such.
-				const watched = commit?.unmoved;
+				// neither blocked nor this repo's — recorded and reported as such. Only for a call
+				// that exited 0 (the decision's own words): a non-zero exit beside a line that merely
+				// looks like a summary is a failed commit first (review r1).
+				const watched = bashRunFailed(event) ? undefined : commit?.unmoved;
 				const elsewhere = watched ? await landedElsewhere(watched, textChunks(event.content)) : undefined;
 				await runGate("breadcrumb-tracker.mjs", {
 					tool_name: "Bash",

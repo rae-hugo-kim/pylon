@@ -402,13 +402,30 @@ test('(v) a byte-identical commit line re-created in the same call (reset + re-c
 // where the call found it. Everything else stays BLOCKED — a hook-blocked commit behind
 // `|| true` / `; echo` prints no such line.
 
+// Every hash a #173 fixture prints is the same on every run (pinned dates, fixed identity):
+// COMMIT_SUMMARY_RE reads no all-decimal token as a hash — 1 abbreviated hash in 27 — so a
+// fixture with today's timestamp would fail that often. `commitLoud` asserts the letter: a git
+// that hashes differently fails there, by name, not somewhere below.
+const FIXED = { ...ENV, GIT_AUTHOR_DATE: '2026-12-22T00:00:00Z', GIT_COMMITTER_DATE: '2026-12-22T00:00:00Z' };
+const gitFixed = (dir, ...args) => execFileSync('git', args, { cwd: dir, env: FIXED, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+function fixedRepo(root, name, born = true) {
+  const dir = join(root, name);
+  mkdirSync(dir);
+  gitFixed(dir, 'init', '-q', '-b', 'main');
+  if (born) gitFixed(dir, 'commit', '-q', '--allow-empty', '-m', `init ${name}`);
+  return dir;
+}
 /** Run a real commit in `dir` and return what git printed (the summary line included). */
-const commitLoud = (dir, ...args) => execFileSync('git', ['commit', ...args], { cwd: dir, env: ENV, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+function commitLoud(dir, ...args) {
+  const printed = gitFixed(dir, 'commit', ...args);
+  assert.match(git(dir, 'rev-parse', '--short', 'HEAD'), /[a-f]/, 'fixture: this pinned commit must abbreviate to a hash with a hex letter — change its message');
+  return printed;
+}
 
 test('#173 AC2: plain `git commit` whose commit lands in ANOTHER repo (summary line printed, session HEAD unchanged) -> breadcrumb ELSEWHERE + HARNESS WARNING, no cycle note', async () => {
   await withRoot(async (root) => {
     const s = repo(root, 'S');
-    const e = repo(root, 'E');
+    const e = fixedRepo(root, 'E');
     const sessionHead = git(s, 'rev-parse', 'HEAD');
     let printed;
     const r = await drive({ cwd: s, command: 'git commit -m "probe: u4 plain commit"',
@@ -429,10 +446,8 @@ test('#173 AC2: plain `git commit` whose commit lands in ANOTHER repo (summary l
 test('#173 AC2: the summary-line shapes git prints (root commit, detached HEAD, amend, a subject with brackets) are all evidence', async () => {
   await withRoot(async (root) => {
     const s = repo(root, 'S');
-    const fresh = join(root, 'fresh');
-    mkdirSync(fresh);
-    git(fresh, 'init', '-q', '-b', 'main');
-    const e = repo(root, 'E');
+    const fresh = fixedRepo(root, 'fresh', false);
+    const e = fixedRepo(root, 'E');
     const shapes = [
       ['root commit', () => commitLoud(fresh, '--allow-empty', '-m', 'root'), fresh, /^\[main \(root-commit\) [0-9a-f]+\] root/],
       ['bracketed subject', () => commitLoud(e, '--allow-empty', '-m', '[wip] x [1234567] y'), e, /^\[main [0-9a-f]+\] \[wip\]/],
@@ -484,18 +499,80 @@ test('#173 AC3: a summary line is evidence only for a hash the watched repo does
     assert.doesNotMatch(own.text, /HARNESS WARNING/);
 
     // Bracketed lines that are not a commit summary: too short to be an abbreviated hash, not
-    // hex, not at the start of a line.
-    for (const output of ['[pid 1234] hook started\n', '[main zzzzzzz] not hex\n', 'see [main 1a2b3c4d] above\n', '[1a2b3c4d]\n']) {
+    // hex, not at the start of a line — and a DECIMAL token of any length: a pid, a date or a
+    // counter in a hook's log line reads exactly like an all-decimal hash (review r1).
+    for (const output of ['[pid 1234] hook started\n', '[main zzzzzzz] not hex\n', 'see [main 1a2b3c4d] above\n', '[1a2b3c4d]\n',
+      '[pid 1234567] hook started\n', '[lint 1234567] validation failed\n', '[INFO 20261222] gate ran\n']) {
       const r = await drive({ cwd: s, command: 'git commit -m x || true', output });
       assert.equal(r.last.result, 'BLOCKED', JSON.stringify(output));
+      assert.equal(fromBreadcrumb([r.last]).length, 1, JSON.stringify(output));
     }
+  });
+});
+
+test('#173 AC3 (review r1): a call that did not exit 0 is never ELSEWHERE, whatever its output shows', async () => {
+  await withRoot(async (root) => {
+    const s = repo(root, 'S');
+    const e = fixedRepo(root, 'E');
+    // A commit really made in E, in a call that then fails (`git commit … && npm test`), and a
+    // hook that prints a summary-shaped line before blocking with exit 1: failed commits first.
+    let printed;
+    const failed = await drive({ cwd: s, command: 'git commit -m x && npm test', exitCode: 1,
+      act: () => { printed = commitLoud(e, '--allow-empty', '-m', 'x'); }, output: () => printed });
+    assert.equal(failed.last.result, 'BLOCKED');
+    assert.doesNotMatch(failed.text, /HARNESS WARNING/);
+    const hook = await drive({ cwd: s, command: 'git commit -m x', exitCode: 1, output: '[lint 1a2b3c4] validation failed\n' });
+    assert.equal(hook.last.result, 'BLOCKED');
+    assert.equal(fromBreadcrumb([hook.last]).length, 1);
+  });
+});
+
+test('#173 (review r1): exactly ONE summary line is evidence — two do not say which commit is this call\'s; lines around it do not matter', async () => {
+  await withRoot(async (root) => {
+    const s = repo(root, 'S');
+    const e = fixedRepo(root, 'E');
+    const f = fixedRepo(root, 'F');
+    let printed;
+    const two = await drive({ cwd: s, command: 'git commit -m x || true; git -C other cherry-pick y',
+      act: () => { printed = commitLoud(e, '--allow-empty', '-m', 'x') + commitLoud(f, '--allow-empty', '-m', 'y'); }, output: () => printed });
+    assert.equal((printed.match(/^\[main [0-9a-f]+\] /gm) ?? []).length, 2, 'fixture: two real summary lines');
+    assert.equal(two.last.result, 'BLOCKED');
+
+    // The one summary line sits below a hook's own output (and a decimal-token log line).
+    const below = await drive({ cwd: s, command: 'git commit -m x',
+      act: () => { printed = `HARNESS WARNING: No build/test verification recorded.\n[pid 1234567] hook done\n${commitLoud(e, '--allow-empty', '-m', 'x')}`; }, output: () => printed });
+    assert.deepEqual({ result: below.last.result, printed: below.last.printed }, { result: 'ELSEWHERE', printed: git(e, 'rev-parse', '--short', 'HEAD') });
+  });
+});
+
+test('#173 (review r1): a hash lookup git cannot answer is not "absent" -> BLOCKED', async () => {
+  await withRoot(async (root) => {
+    const s = repo(root, 'S');
+    const e = fixedRepo(root, 'E');
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { env: ENV }).toString().trim();
+    const shim = join(root, 'shim');
+    mkdirSync(shim);
+    writeFileSync(join(shim, 'git'), `#!/bin/sh\ncase " $* " in *" --disambiguate="*) exit 128;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+    const ctx = ctxFor(s);
+    const toolCallId = 'lookup-1';
+    const input = { command: 'git commit -m x' };
+    await toolCall({ toolName: 'bash', toolCallId, input }, ctx);
+    const printed = commitLoud(e, '--allow-empty', '-m', 'x');
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${shim}:${savedPath}`;
+    let patch;
+    try {
+      patch = await toolResult({ toolName: 'bash', toolCallId, input, content: [{ type: 'text', text: printed }], details: {}, isError: false }, ctx);
+    } finally { process.env.PATH = savedPath; }
+    assert.equal(patch, undefined, 'no warning appended');
+    assert.equal(breadcrumbs(s).filter((x) => x.kind === 'commit').at(-1).result, 'BLOCKED');
   });
 });
 
 test('#173: the watched repo\'s HEAD moved without a commit (`reset` beside the commit) -> BLOCKED even with a foreign summary line', async () => {
   await withRoot(async (root) => {
     const s = repo(root, 'S');
-    const e = repo(root, 'E');
+    const e = fixedRepo(root, 'E');
     git(s, 'commit', '-q', '--allow-empty', '-m', 'two');
     let printed;
     const r = await drive({ cwd: s, command: 'git reset --hard HEAD~1 && git commit -m x', act: () => {
@@ -509,7 +586,7 @@ test('#173: the watched repo\'s HEAD moved without a commit (`reset` beside the 
 
 test('#173: a commit the watched repo DID record is landed as before, whatever else the output shows', async () => {
   await withRoot(async (root) => {
-    const s = repo(root, 'S');
+    const s = fixedRepo(root, 'S');
     let printed;
     const r = await drive({ cwd: s, command: 'git commit --allow-empty -m x', act: () => { printed = commitLoud(s, '--allow-empty', '-m', 'x'); }, output: () => printed });
     assert.equal(r.note, true);
@@ -520,7 +597,7 @@ test('#173: a commit the watched repo DID record is landed as before, whatever e
 
 test('#173: the same rule where the single-cwd model watched the wrong repo (`cd B | cat; git commit` commits in the session repo) -> ELSEWHERE, no longer BLOCKED', async () => {
   await withRoot(async (root) => {
-    const s = repo(root, 'S');
+    const s = fixedRepo(root, 'S');
     const b = repo(root, 'B');
     // The pipeline's `cd` runs in a subshell: bash commits in S while the model follows it to B.
     let printed;
