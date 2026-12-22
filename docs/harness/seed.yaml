@@ -1,5 +1,6 @@
 name: envrc-git-retarget-warning-173
-status: approved
+status: done
+completed: 2026-12-22
 version: 1
 task_id: "20261222-054113-2157"
 # gh-loop worker Stage 2에 따라 이슈 #173 본문(배경, 2026-12-18 실측, 영향, 재지 않은 것)과 사용자 결정 댓글 두 건을
