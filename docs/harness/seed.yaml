@@ -1,5 +1,6 @@
 name: subdirectory-session-measurement-178
-status: approved
+status: done
+completed: 2026-12-22
 version: 4
 task_id: "20261222-180609-5999"
 # gh-loop worker Stage 2에 따라 이슈 #178 본문(관측, 왜 따로 보나요, 코디네이터가 확인한 것과 가설 세 개, 범위, 수용 기준
