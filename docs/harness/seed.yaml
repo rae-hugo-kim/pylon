@@ -1,7 +1,6 @@
 name: subdirectory-session-measurement-178
-status: done
-completed: 2026-12-22
-version: 1
+status: approved
+version: 4
 task_id: "20261222-180609-5999"
 # gh-loop worker Stage 2에 따라 이슈 #178 본문(관측, 왜 따로 보나요, 코디네이터가 확인한 것과 가설 세 개, 범위, 수용 기준
 # 제안, 비범위)과 사용자 결정 댓글 "dispatch 전 사용자 결정 — 수용 기준 확정, 픽스처 준비"(2026-12-22,
@@ -9,16 +8,24 @@ task_id: "20261222-180609-5999"
 # 픽스처 준비 커밋의 스크립트 실행을 `/tmp`의 일회용 복제본에 한해 허용했습니다)을 명세로 삼습니다. 이슈 본문과 그
 # 댓글이 사용자 승인 명세이므로 처음부터 approved로 씁니다. 직전 완료 seed(envrc-git-retarget-warning-173)는 git 이력에
 # 보존합니다.
+# v2(2026-12-22): 충돌 결정 요청에 대한 사용자 결정 B("세션에서 직접 결정함", issuecomment-7945188103 ·
+# issuecomment-7945228103, session-decision:1797931143-26993 — `AGENTS.md`에 안내 문장을 더하고 같은 PR에서 함께 고침)에
+# 따라 AC5~AC7을 더하고 제약·비범위·위험·estimate를 맞췄습니다. 범위가 문서 실측에서 정책 파일로 넓어졌습니다.
 goal: >
   #178: #173(PR #177)의 실측 중 리포의 하위 디렉터리에서 시작한 세션에 하네스 출력이 전혀 없던 관측이 한 번 있었고 원인은
   조사되지 않았습니다. 현재 omp에서 리포 루트 세션과 하위 디렉터리 세션을 디렉터리만 다르게 돌려 확장이 로드되는지,
   `AGENTS.md`·규칙이 실리는지, 게이트가 호출되는지, 상태가 어디에 적히는지를 대조하고, 원인을 omp 문서·소스 인용이나
   실측으로 가린 뒤 결과를 "문제 없음 / 잔존면(문서화) / 충돌"로 분류해 통합 계약 문서에 적습니다. 실측과 분류이며 게이트
   코드와 원인은 고치지 않습니다. 확인 문장: 계약 문서를 읽으면 하위 디렉터리에서 시작한 세션에서 하네스의 어느 게이트가
-  돌고 어느 게이트가 돌지 않는지 알 수 있어요.
+  돌고 어느 게이트가 돌지 않는지 알 수 있어요. 분류는 충돌이었고, 사용자 결정 B(2026-12-22)에 따라 `AGENTS.md`
+  "Harness Enforcement" 절에 안내 문장을 더하고 `claudedocs/CLAUDEKR.md` 미러와 계약 문서의 분류 문구를 맞춥니다.
+  안내는 강제가 아니며, 기계적 집행에는 omp의 변경이 있어야 하고 cwd 한정은 omp의 의도된 동작입니다. omp 상류 요청은
+  하지 않기로 했습니다(사용자 결정 정정, issuecomment-7945558396 — v4).
 constraints:
-  - "게이트 코드와 원인을 고치지 않습니다. 변경은 계약 문서와 CHANGELOG, 워크플로 산출물(seed·scope·audit)뿐입니다."
-  - "충돌로 분류되면 고치지 않고 이슈 #178에서 결정 요청으로 묻습니다. 새 이슈는 만들지 않습니다(열린 gh-loop 이슈가 상한을 넘었습니다)."
+  - "게이트 코드와 원인을 고치지 않습니다. 변경은 계약 문서, CHANGELOG, 결정 B의 `AGENTS.md` 안내 문장과 `claudedocs/CLAUDEKR.md` 미러, 워크플로 산출물(seed·scope·audit)뿐입니다."
+  - "충돌로 분류되면 고치지 않고 이슈 #178에서 결정 요청으로 묻습니다. 새 이슈는 만들지 않습니다(열린 gh-loop 이슈가 상한을 넘었습니다). omp 상류 요청은 하지 않기로 했으므로(사용자 결정, issuecomment-7945558396) 상류 이슈를 만들거나 댓글을 달지 않습니다."
+  - "`AGENTS.md`는 짧게 유지하는 파일입니다. 안내는 세 문장을 넘기지 않고, 실리지 않는 것(확장 게이트·`harness-*` 규칙·프로젝트 설정)과 조건(세션 디렉터리의 `.omp/`), 계속 도는 것(git 경계의 pre-commit·post-commit 훅)을 정확히 적습니다."
+  - "`claudedocs/CLAUDEKR.md`의 `source_commit_hash` 재스탬프는 `AGENTS.md`를 건드리지 않는 후속 커밋으로 합니다(AGENTS.md \"Reference doc sync\")."
   - "실측은 `/tmp`의 임시 픽스처에서 omp 19.7.1로 하고, 루트 세션과 하위 디렉터리 세션의 구성은 디렉터리만 다르게 합니다."
   - "이 워크트리와 메인 체크아웃의 `.omp/harness-state/`와 호스트 설정(`~/.omp`)을 실측으로 바꾸지 않습니다. 환경 변수는 서브셸이나 명령 접두로만 바꿉니다."
   - "픽스처 준비 커밋의 스크립트 실행은 `/tmp`의 일회용 복제본에 한해 허용됐습니다. 그 범위 밖에서 하네스 가드가 막으면 돌아가지 않고 결정 요청으로 묻습니다. 실측 뒤 픽스처를 지웁니다."
@@ -34,8 +41,14 @@ acceptance_criteria:
     title: "계약 문서 U4의 \"was not investigated\" 문장이 결과로 고쳐져 있고, 충돌로 분류되면 결정 요청이 남아 있어요."
   - id: AC4
     title: "하네스 suite와 `node scripts/docs-drift`가 통과해요."
+  - id: AC5
+    title: "`AGENTS.md` \"Harness Enforcement\" 절에 안내 문장(세 문장 이내)이 있어요: 확장 게이트·`harness-*` 규칙·프로젝트 설정(`.omp/config.yml`)은 세션이 시작된 디렉터리의 `.omp/`에서만 실리고, git 경계의 pre-commit·post-commit 훅은 계속 돌며, 세션 디렉터리에 그 `.omp/`가 없으면 사용자에게 알리고 `.omp/`가 있는 디렉터리의 세션에서 진행한다는 내용이에요. 하위 디렉터리에서 시작한 세션의 시스템 프롬프트에 그 문장이 실려요."
+  - id: AC6
+    title: "`claudedocs/CLAUDEKR.md` 미러가 같은 PR에서 같은 내용으로 맞춰져 있고, `source_commit_hash`가 `AGENTS.md`를 마지막으로 바꾼 커밋으로 재스탬프돼 `status: synced`예요."
+  - id: AC7
+    title: "계약 문서의 분류 문구가 결정 B에 맞게 고쳐져 있어요: 충돌로 보고됐고 `AGENTS.md` 안내로 완화했으며(강제 아님) 부재 자체는 잔존면이고, 기계적 집행에는 omp의 변경이 있어야 하며 cwd-only가 omp의 의도된 동작이라는 점을 근거와 함께 적어요. 상류 요청은 하지 않기로 했다고 적어요."
 out_of_scope:
-  - "원인 수정(확장 로드 방식, 상태 경로를 리포 루트로 옮기기 등) — 분류 뒤의 결정입니다."
+  - "원인 수정(확장 로드 방식, 상태 경로를 리포 루트로 옮기기 등). 결정 B는 안내 문장이며 확장을 실리게 하지 않습니다. 사용자 수준 확장(c1)은 택하지 않았고, omp 상류 요청(c2)은 하지 않기로 했습니다(사용자 결정, issuecomment-7945558396)."
   - "linked worktree·중첩 리포에서 시작한 세션."
 assumptions:
   - "실측 환경은 omp 19.7.1, 이 호스트(WSL2), 2026-12-22입니다. 픽스처는 이 리포(`46c8162`)를 `/tmp/ghloop178/`에 S·E로 복제한 것이고, 실행마다 같은 경로의 새 복사본에서 시작했습니다. 중첩 세션은 `omp -p --no-session --no-title --tools=bash,read,write,edit,task`(운전 모델 `anthropic/claude-fable-5-1`, thinking low) + 캡처 확장(`-e`)입니다."
@@ -43,7 +56,8 @@ assumptions:
   - "pre-commit 게이트가 하위 디렉터리 세션에서 도는지는 AC가 아닙니다(사용자가 그 선택지를 고르지 않았습니다). 같은 프롬프트의 커밋 호출 두 번에서 함께 관측된 만큼만 적고, 재지 않은 훅(pre-push, post-merge)은 \"Not measured\"로 적습니다."
   - "분류의 기준은 #163의 것입니다: 문제 없음(전제가 실측대로 성립), 잔존면(문서화, 방어하지 않음), 충돌(재현됨, 고치지 않고 결정 요청으로 보고)."
 risks:
-  - "충돌은 재현만 했고 고치지 않았습니다. 결정 전까지 계약 문서의 서술이 유일한 안내이고, 그 문서(규칙집)는 하위 디렉터리 세션에 실리지 않습니다."
+  - "안내 문장은 강제가 아닙니다. 하위 디렉터리 세션을 막는 것은 없고, 에이전트가 문장을 읽고 따르는지는 재지 못했습니다. 기계적 집행에는 omp의 변경이 있어야 하는데 cwd-only는 omp가 의도한 동작이고 상류 요청은 하지 않기로 했으므로, 하네스 쪽 대응은 이 안내까지입니다."
+  - "`AGENTS.md`는 하네스 소유 파일이라 소비 리포에도 그대로 배포됩니다. 문장이 틀리면 모든 소비 리포의 세션이 틀린 안내를 받습니다."
   - "중첩 세션은 print 모드 세 번입니다. 인터랙티브 세션과 서브에이전트는 재지 못했고, 탐색 규칙이 같다는 것은 omp 문서·소스에서 읽은 것입니다."
   - "하위 디렉터리 세션의 설정 값(`commit.enabled` `true`, `edit.mode` `sloppy`, `task.maxRecursionDepth` `1`)은 이 호스트의 전역 설정과 omp 기본값입니다. 다른 호스트에서는 전역 설정에 따라 달라집니다."
   - "omp의 탐색 규칙은 상류 구현입니다. 19.7.1에서 재고 그 태그의 소스를 인용했으며, 다른 버전에서는 재지 않았습니다."
@@ -54,11 +68,15 @@ references:
     reason: "Known residual surfaces — U4의 문장 수정과 \"Sessions started below the repository root (#178)\" 항목(AC1~AC3)"
   - path: CHANGELOG.md
     reason: "`[Unreleased]`의 docs(harness) #178 항목"
+  - path: AGENTS.md
+    reason: "\"Harness Enforcement\" 절의 안내 문단 \"Loaded from the session directory only (#178)\"(AC5)"
+  - path: claudedocs/CLAUDEKR.md
+    reason: "AGENTS.md 한국어 미러 — 같은 문단과 재스탬프(AC6)"
   - path: https://github.com/rae-hugo-kim/pylon/pull/177
     reason: "출처 — #173 실측 표의 \"하위 디렉터리 세션\" 행과 Notes / Follow-ups"
 estimate:
-  risk: low
-  files: 4
+  risk: medium
+  files: 8
   depth: high
   model: anthropic/claude-fable-5-2
   effort: high
