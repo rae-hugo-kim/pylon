@@ -1,82 +1,83 @@
-name: envrc-git-retarget-warning-173
+name: subdirectory-session-measurement-178
 status: done
 completed: 2026-12-22
-version: 1
-task_id: "20261222-054113-2157"
-# gh-loop worker Stage 2에 따라 이슈 #173 본문(배경, 2026-12-18 실측, 영향, 재지 않은 것)과 사용자 결정 댓글 두 건을
-# 명세로 삼습니다. (1) "세션에서 직접 결정함"(2026-12-21, issuecomment-7903124837, session-decision:28f533d9) — 본문의
-# 결정 요청은 B + D(경고 + 착지 귀속 보강)입니다. (2) "dispatch 전 사용자 결정 — D의 조건, 수용 기준, 픽스처
-# 준비"(2026-12-22, issuecomment-7938147920, session-decision:pre-dispatch-173) — D의 조건을 "커밋이 만들어진 증거가 있고
-# 세션 HEAD가 그대로일 때만"으로 좁혔고, 이슈 본문에 AC가 없으므로 아래 AC1~AC5·확인 문장·비범위는 그 댓글의 것을 그대로
-# 옮겼습니다. 두 댓글이 사용자 승인 명세이므로 처음부터 approved로 씁니다. 직전 완료
-# seed(parallel-verification-commit-block-172)는 git 이력에 보존합니다.
+version: 4
+task_id: "20261222-180609-5999"
+# gh-loop worker Stage 2에 따라 이슈 #178 본문(관측, 왜 따로 보나요, 코디네이터가 확인한 것과 가설 세 개, 범위, 수용 기준
+# 제안, 비범위)과 사용자 결정 댓글 "dispatch 전 사용자 결정 — 수용 기준 확정, 픽스처 준비"(2026-12-22,
+# issuecomment-7944043633, session-decision:pre-dispatch-178 — 본문의 AC1~AC4를 제안대로 확정했고, 확인 문장을 더했으며,
+# 픽스처 준비 커밋의 스크립트 실행을 `/tmp`의 일회용 복제본에 한해 허용했습니다)을 명세로 삼습니다. 이슈 본문과 그
+# 댓글이 사용자 승인 명세이므로 처음부터 approved로 씁니다. 직전 완료 seed(envrc-git-retarget-warning-173)는 git 이력에
+# 보존합니다.
+# v2(2026-12-22): 충돌 결정 요청에 대한 사용자 결정 B("세션에서 직접 결정함", issuecomment-7945188103 ·
+# issuecomment-7945228103, session-decision:1797931143-26993 — `AGENTS.md`에 안내 문장을 더하고 같은 PR에서 함께 고침)에
+# 따라 AC5~AC7을 더하고 제약·비범위·위험·estimate를 맞췄습니다. 범위가 문서 실측에서 정책 파일로 넓어졌습니다.
 goal: >
-  #173: omp 19.3.0+는 bash 호출마다 direnv preflight로 승인된 `.envrc`의 환경을 명령에 합치는데 `event.input`은
-  `{ command }`뿐이라, `.envrc`가 내보낸 `GIT_DIR`·`GIT_WORK_TREE`는 커밋 tripwire·cross-repo 가드·커밋 착지 귀속의 어느
-  판정에도 들어가지 않습니다. 그래서 세션 리포에서 친 평범한 `git commit`이 다른 리포에 착지하고 세션 breadcrumb은
-  `BLOCKED`로 남았습니다(#163 U4). 결정 B + D에 따라, 그런 `.envrc`가 적용되는 세션은 시작 때 `HARNESS WARNING`을 내고,
-  커밋이 만들어진 증거가 있는데 세션 HEAD가 그대로인 커밋은 breadcrumb을 새 결과로 적고 도구 결과에 경고를 붙입니다.
-  커밋·푸시는 막지 않습니다. 확인 문장: `.envrc`가 `GIT_DIR`을 다른 리포로 돌린 세션은 시작 때 `HARNESS WARNING`을 내고,
-  그 세션에서 다른 리포에 착지한 커밋은 breadcrumb에 `BLOCKED`로 남지 않아요.
+  #178: #173(PR #177)의 실측 중 리포의 하위 디렉터리에서 시작한 세션에 하네스 출력이 전혀 없던 관측이 한 번 있었고 원인은
+  조사되지 않았습니다. 현재 omp에서 리포 루트 세션과 하위 디렉터리 세션을 디렉터리만 다르게 돌려 확장이 로드되는지,
+  `AGENTS.md`·규칙이 실리는지, 게이트가 호출되는지, 상태가 어디에 적히는지를 대조하고, 원인을 omp 문서·소스 인용이나
+  실측으로 가린 뒤 결과를 "문제 없음 / 잔존면(문서화) / 충돌"로 분류해 통합 계약 문서에 적습니다. 실측과 분류이며 게이트
+  코드와 원인은 고치지 않습니다. 확인 문장: 계약 문서를 읽으면 하위 디렉터리에서 시작한 세션에서 하네스의 어느 게이트가
+  돌고 어느 게이트가 돌지 않는지 알 수 있어요. 분류는 충돌이었고, 사용자 결정 B(2026-12-22)에 따라 `AGENTS.md`
+  "Harness Enforcement" 절에 안내 문장을 더하고 `claudedocs/CLAUDEKR.md` 미러와 계약 문서의 분류 문구를 맞춥니다.
+  안내는 강제가 아니며, 기계적 집행에는 omp의 변경이 있어야 하고 cwd 한정은 omp의 의도된 동작입니다. omp 상류 요청은
+  하지 않기로 했습니다(사용자 결정 정정, issuecomment-7945558396 — v4).
 constraints:
-  - "구현 방향은 결정 B + D입니다. 문서화만 하는 안(A)과 커밋·푸시를 막는 안(C)은 택하지 않습니다."
-  - "D의 조건은 좁힌 쪽입니다: 커밋이 만들어진 증거가 있고 세션 HEAD가 그대로일 때만 새 결과로 적습니다. 증거가 없으면(훅이 막은 커밋이 `|| true`·`; echo`로 가려진 경우 포함) 지금처럼 `BLOCKED`입니다."
-  - "결정이 정하지 않은 설계 선택(적용되는 `.envrc`의 범위, 경고의 빈도, 증거의 형태, 새 결과를 `gh-loop-detect`가 읽는 방식)은 비범위·AC와 충돌하지 않는 가장 보수적인 쪽으로 정하고 PR 본문에 적습니다."
-  - "AC4의 실측은 `/tmp`의 임시 픽스처에서 omp 19.7.1로 하고, 이 워크트리와 메인 체크아웃의 `.omp/harness-state/`와 호스트 설정(`~/.omp`)을 실측으로 바꾸지 않습니다. `direnv allow`는 `XDG_DATA_HOME`·`XDG_CONFIG_HOME`을 `/tmp`로 돌린 채로만 합니다."
-  - "픽스처 준비 커밋의 스크립트 실행은 `/tmp`의 일회용 복제본에 한해 허용됐습니다. 그 범위 밖에서 하네스 가드가 막으면 돌아가지 않고 결정 요청으로 묻습니다."
+  - "게이트 코드와 원인을 고치지 않습니다. 변경은 계약 문서, CHANGELOG, 결정 B의 `AGENTS.md` 안내 문장과 `claudedocs/CLAUDEKR.md` 미러, 워크플로 산출물(seed·scope·audit)뿐입니다."
+  - "충돌로 분류되면 고치지 않고 이슈 #178에서 결정 요청으로 묻습니다. 새 이슈는 만들지 않습니다(열린 gh-loop 이슈가 상한을 넘었습니다). omp 상류 요청은 하지 않기로 했으므로(사용자 결정, issuecomment-7945558396) 상류 이슈를 만들거나 댓글을 달지 않습니다."
+  - "`AGENTS.md`는 짧게 유지하는 파일입니다. 안내는 세 문장을 넘기지 않고, 실리지 않는 것(확장 게이트·`harness-*` 규칙·프로젝트 설정)과 조건(세션 디렉터리의 `.omp/`), 계속 도는 것(git 경계의 pre-commit·post-commit 훅)을 정확히 적습니다."
+  - "`claudedocs/CLAUDEKR.md`의 `source_commit_hash` 재스탬프는 `AGENTS.md`를 건드리지 않는 후속 커밋으로 합니다(AGENTS.md \"Reference doc sync\")."
+  - "실측은 `/tmp`의 임시 픽스처에서 omp 19.7.1로 하고, 루트 세션과 하위 디렉터리 세션의 구성은 디렉터리만 다르게 합니다."
+  - "이 워크트리와 메인 체크아웃의 `.omp/harness-state/`와 호스트 설정(`~/.omp`)을 실측으로 바꾸지 않습니다. 환경 변수는 서브셸이나 명령 접두로만 바꿉니다."
+  - "픽스처 준비 커밋의 스크립트 실행은 `/tmp`의 일회용 복제본에 한해 허용됐습니다. 그 범위 밖에서 하네스 가드가 막으면 돌아가지 않고 결정 요청으로 묻습니다. 실측 뒤 픽스처를 지웁니다."
   - "중첩 세션에서 `report_issue`가 호출되지 않게 합니다(설정 오버레이·환경 변수·캡처 확장의 차단·프롬프트 금지)."
   - "관측하지 못한 것은 추정으로 채우지 않고 \"재지 못함\"과 이유로 적습니다."
   - "버전 범프·태그·머지·force-push는 하지 않습니다."
 acceptance_criteria:
   - id: AC1
-    title: "(B) 세션에 적용되는 `.envrc`에 `GIT_DIR`·`GIT_WORK_TREE`·`GIT_INDEX_FILE`·`GIT_COMMON_DIR`·`CDPATH` 대입이 있으면 세션 시작 때 변수 이름과 파일 경로를 담은 `HARNESS WARNING`이 나와요. 그런 대입이 없거나 `.envrc`가 없으면 아무것도 내지 않아요(RED→GREEN 테스트)."
+    title: "리포 루트 세션과 하위 디렉터리 세션의 대조 실측(재현 절차, omp 버전, 관측)이 계약 문서에 있어요."
   - id: AC2
-    title: "(D) 커밋이 만들어진 증거가 있고 세션 리포의 HEAD가 그대로인 커밋은 breadcrumb이 `BLOCKED`가 아닌 새 결과로 적히고 도구 결과에 경고가 붙어요(RED→GREEN 테스트)."
+    title: "원인이 omp 문서·소스 인용 또는 실측으로 위 가설 중 하나(또는 다른 것)로 가려져 있어요. 가리지 못했으면 \"재지 못함\"과 이유를 적어요."
   - id: AC3
-    title: "훅이 막은 커밋은 exit code가 가려져도(`|| true`, `; echo`) 지금처럼 `BLOCKED`로 적히고 `gh-loop-detect`가 계속 잡아요(테스트로 고정)."
+    title: "계약 문서 U4의 \"was not investigated\" 문장이 결과로 고쳐져 있고, 충돌로 분류되면 결정 요청이 남아 있어요."
   - id: AC4
-    title: "omp 19.7.1 픽스처에서 #163 U4 형태(세션 리포의 승인된 `.envrc`가 `GIT_DIR`·`GIT_WORK_TREE`를 다른 리포로 내보냄)를 다시 돌려 세션 시작 경고와 새 breadcrumb을 재고, 계약 문서 Known residual surfaces의 U4를 \"conflict (#173)\"에서 고쳐요. 커밋이 다른 리포에 착지하는 것 자체는 막지 않으므로 그 점은 잔존면으로 남겨 적어요."
-  - id: AC5
     title: "하네스 suite와 `node scripts/docs-drift`가 통과해요."
+  - id: AC5
+    title: "`AGENTS.md` \"Harness Enforcement\" 절에 안내 문장(세 문장 이내)이 있어요: 확장 게이트·`harness-*` 규칙·프로젝트 설정(`.omp/config.yml`)은 세션이 시작된 디렉터리의 `.omp/`에서만 실리고, git 경계의 pre-commit·post-commit 훅은 계속 돌며, 세션 디렉터리에 그 `.omp/`가 없으면 사용자에게 알리고 `.omp/`가 있는 디렉터리의 세션에서 진행한다는 내용이에요. 하위 디렉터리에서 시작한 세션의 시스템 프롬프트에 그 문장이 실려요."
+  - id: AC6
+    title: "`claudedocs/CLAUDEKR.md` 미러가 같은 PR에서 같은 내용으로 맞춰져 있고, `source_commit_hash`가 `AGENTS.md`를 마지막으로 바꾼 커밋으로 재스탬프돼 `status: synced`예요."
+  - id: AC7
+    title: "계약 문서의 분류 문구가 결정 B에 맞게 고쳐져 있어요: 충돌로 보고됐고 `AGENTS.md` 안내로 완화했으며(강제 아님) 부재 자체는 잔존면이고, 기계적 집행에는 omp의 변경이 있어야 하며 cwd-only가 omp의 의도된 동작이라는 점을 근거와 함께 적어요. 상류 요청은 하지 않기로 했다고 적어요."
 out_of_scope:
-  - "커밋·푸시 차단(본문의 C — 고르지 않았어요)."
-  - "`source_env`·계산된 값·`.env`(`direnv.toml`의 `load_dotenv`) 경로. 경고는 정적 검사예요."
-  - "#171(`event.input.env` 리더), #156(cross-repo `cd` 모델)."
+  - "원인 수정(확장 로드 방식, 상태 경로를 리포 루트로 옮기기 등). 결정 B는 안내 문장이며 확장을 실리게 하지 않습니다. 사용자 수준 확장(c1)은 택하지 않았고, omp 상류 요청(c2)은 하지 않기로 했습니다(사용자 결정, issuecomment-7945558396)."
+  - "linked worktree·중첩 리포에서 시작한 세션."
 assumptions:
-  - "\"세션에 적용되는 `.envrc`\"는 direnv가 세션 디렉터리에서 고르는 파일, 곧 그 디렉터리에서 위로 가장 가까운 `.envrc`입니다(omp 내장 direnv 2.38.2의 `direnv export`와 중첩 세션으로 쟀습니다). 승인 여부와 `bash.direnv` 설정은 가리지 않습니다 — 승인 전 파일은 `direnv allow` 한 번이면 적용되고, `--config` 오버레이는 세션 밖에서 볼 수 없습니다."
-  - "경고는 세션마다 한 번입니다: `session_start`에서 사람에게(UI가 없으면 확장 로거), 그 세션의 첫 `before_agent_start`에서 에이전트 루프마다. 정당하게 그 변수를 쓰는 리포가 매 턴 경고를 받지 않게 하려는 선택이고, 커밋 시점의 경고(D)가 두 번째 알림입니다."
-  - "\"커밋이 만들어진 증거\"는 exit 0으로 끝난 호출의 도구 출력에 정확히 하나 있는 `git commit` 요약 줄(`[<브랜치> <해시>] …`, 해시 7~64자리에 16진 글자 포함)이고, 그 해시의 객체가 명령줄이 가리키는 리포에 없어야 합니다(`git rev-parse --disambiguate=<해시>`가 exit 0에 빈 출력). \"세션 HEAD가 그대로\"는 스냅샷이 지켜본 리포(평범한 커밋이면 세션 리포)가 커밋을 기록하지 않았고 그 HEAD가 호출 전과 같다는 뜻입니다. exit 0과 \"하나\", 글자 조건은 리뷰 r1 뒤에 더했습니다."
-  - "새 breadcrumb 결과는 `ELSEWHERE`이고 해시는 `printed` 키에 적습니다(`hash`는 \"이 리포의 커밋\"을 뜻하므로 쓰지 않습니다). `gh-loop-detect`는 `ELSEWHERE`를 실패한 커밋으로 세지 않습니다 — 커밋은 만들어졌습니다."
-  - "실측 환경은 omp 19.7.1, 이 호스트(WSL2), 2026-12-22입니다. 픽스처는 이 리포(`dba4d70`)를 `/tmp/ghloop173/`에 복제한 것이고 중첩 세션은 `omp -p --no-session --no-title --tools=bash`(운전 모델 `anthropic/claude-fable-5-1`, thinking low)입니다."
+  - "실측 환경은 omp 19.7.1, 이 호스트(WSL2), 2026-12-22입니다. 픽스처는 이 리포(`46c8162`)를 `/tmp/ghloop178/`에 S·E로 복제한 것이고, 실행마다 같은 경로의 새 복사본에서 시작했습니다. 중첩 세션은 `omp -p --no-session --no-title --tools=bash,read,write,edit,task`(운전 모델 `anthropic/claude-fable-5-1`, thinking low) + 캡처 확장(`-e`)입니다."
+  - "\"하위 디렉터리\"는 리포 작업 트리 안의, 자기 `.omp/`가 없는 디렉터리입니다. 추적되지 않는 새 디렉터리(`S/sub`)에서 중첩 세션을 돌렸고, 추적되는 두 단계 아래 디렉터리(`S/docs/rules`)는 모델 없는 대조(`omp render-system`, `omp config`)만 했습니다."
+  - "pre-commit 게이트가 하위 디렉터리 세션에서 도는지는 AC가 아닙니다(사용자가 그 선택지를 고르지 않았습니다). 같은 프롬프트의 커밋 호출 두 번에서 함께 관측된 만큼만 적고, 재지 않은 훅(pre-push, post-merge)은 \"Not measured\"로 적습니다."
+  - "분류의 기준은 #163의 것입니다: 문제 없음(전제가 실측대로 성립), 잔존면(문서화, 방어하지 않음), 충돌(재현됨, 고치지 않고 결정 요청으로 보고)."
 risks:
-  - "커밋이 다른 리포에 착지하는 것 자체는 막지 않습니다(결정 C를 택하지 않은 비용). 경고는 안내일 뿐입니다."
-  - "경고는 정적 검사라 놓치는 형태(`source_env`, 계산된 이름, `path_add CDPATH`, `.env`)와 과하게 잡는 형태(문자열·heredoc 안의 대입, 승인되지 않은 `.envrc`, `bash.direnv: off`)가 있습니다."
-  - "증거가 exit 0인 호출의 요약 줄 하나뿐이라 `git commit -q`, 요약 줄이 잘린 출력, `core.abbrev` 7 미만, 글자 없는 해시(27개 중 1개), 같은 호출의 두 번째 커밋, 뒤따른 명령의 실패(`git commit … && npm test`)에서는 다른 리포에 착지한 커밋도 `BLOCKED`로 남습니다. 반대로 exit 0인 호출에서 다른 리포에 커밋을 만든 다른 명령(`git -C other cherry-pick`, `git submodule foreach`)의 요약 줄 하나는 가려진 차단을 `ELSEWHERE`로 바꿉니다."
-  - "인터랙티브 세션의 `ctx.ui.notify`, 서브에이전트·advisor 루프, 한 바인딩 안에서 다시 오는 `session_start`는 실측하지 못했고 핸들러 테스트에 기대어 있습니다."
+  - "안내 문장은 강제가 아닙니다. 하위 디렉터리 세션을 막는 것은 없고, 에이전트가 문장을 읽고 따르는지는 재지 못했습니다. 기계적 집행에는 omp의 변경이 있어야 하는데 cwd-only는 omp가 의도한 동작이고 상류 요청은 하지 않기로 했으므로, 하네스 쪽 대응은 이 안내까지입니다."
+  - "`AGENTS.md`는 하네스 소유 파일이라 소비 리포에도 그대로 배포됩니다. 문장이 틀리면 모든 소비 리포의 세션이 틀린 안내를 받습니다."
+  - "중첩 세션은 print 모드 세 번입니다. 인터랙티브 세션과 서브에이전트는 재지 못했고, 탐색 규칙이 같다는 것은 omp 문서·소스에서 읽은 것입니다."
+  - "하위 디렉터리 세션의 설정 값(`commit.enabled` `true`, `edit.mode` `sloppy`, `task.maxRecursionDepth` `1`)은 이 호스트의 전역 설정과 omp 기본값입니다. 다른 호스트에서는 전역 설정에 따라 달라집니다."
+  - "omp의 탐색 규칙은 상류 구현입니다. 19.7.1에서 재고 그 태그의 소스를 인용했으며, 다른 버전에서는 재지 않았습니다."
 references:
-  - path: https://github.com/rae-hugo-kim/pylon/issues/173
-    reason: "명세(배경·실측·영향)와 사용자 결정 댓글 두 건(issuecomment-7903124837 결정 B + D, issuecomment-7938147920 D의 조건·AC·확인 문장·비범위·픽스처 준비 허용)"
-  - path: .omp/extensions/harness/gates/envrc-retarget.mjs
-    reason: "세션 시작 프로브 — 적용되는 `.envrc` 찾기와 정적 대입 판독(AC1)"
-  - path: .omp/extensions/harness/index.ts
-    reason: "`session_start`·`before_agent_start` 배선(AC1), bash `tool_result`의 착지 귀속(`landedElsewhere`, AC2·AC3)"
-  - path: .omp/extensions/harness/gates/breadcrumb-tracker.mjs
-    reason: "breadcrumb 결과 `ELSEWHERE`(AC2)"
-  - path: .omp/extensions/harness/gh-loop-detect.mjs
-    reason: "`BLOCKED`는 계속 finding, `ELSEWHERE`는 아님(AC3)"
-  - path: .omp/extensions/harness/tests/envrc-retarget.test.mjs
-    reason: "AC1 테스트"
-  - path: .omp/extensions/harness/tests/commit-landed-handlers.test.mjs
-    reason: "AC2·AC3 핸들러 테스트"
+  - path: https://github.com/rae-hugo-kim/pylon/issues/178
+    reason: "명세(관측·가설·범위·AC·비범위)와 사용자 결정 댓글(issuecomment-7944043633), 충돌 결정 요청 댓글(issuecomment-7944657249)"
   - path: .omp/rules/harness-harness_integration_contract.md
-    reason: "Required Gates 1의 `.envrc` retarget warning, §3 \"A commit made elsewhere\", Known residual surfaces U4(AC4)"
+    reason: "Known residual surfaces — U4의 문장 수정과 \"Sessions started below the repository root (#178)\" 항목(AC1~AC3)"
   - path: CHANGELOG.md
-    reason: "`[Unreleased]`의 fix(harness) #173 항목"
-  - path: README.md
-    reason: "집행 지점 표의 두 행과 gates 개수(README.en.md도 같은 두 행과 개수)"
+    reason: "`[Unreleased]`의 docs(harness) #178 항목"
+  - path: AGENTS.md
+    reason: "\"Harness Enforcement\" 절의 안내 문단 \"Loaded from the session directory only (#178)\"(AC5)"
+  - path: claudedocs/CLAUDEKR.md
+    reason: "AGENTS.md 한국어 미러 — 같은 문단과 재스탬프(AC6)"
+  - path: https://github.com/rae-hugo-kim/pylon/pull/177
+    reason: "출처 — #173 실측 표의 \"하위 디렉터리 세션\" 행과 Notes / Follow-ups"
 estimate:
-  risk: high
-  files: 9
+  risk: medium
+  files: 8
   depth: high
   model: anthropic/claude-fable-5-2
   effort: high
