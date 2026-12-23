@@ -1,7 +1,6 @@
 name: classifier-comment-heredoc-176
-status: done
-completed: 2026-12-23
-version: 1
+status: approved
+version: 2
 task_id: "20261223-163250-0815"
 # gh-loop worker Stage 2에 따라 이슈 #176 본문(문제, 2026-12-22 실측, 닿는 곳, 제안 범위, 비범위)과 사용자 결정 댓글
 # "dispatch 전 사용자 결정 — heredoc 본문 포함, 수용 기준 확정"(2026-12-23, issuecomment-7983006417,
@@ -48,7 +47,7 @@ assumptions:
 risks:
   - "분류기는 `backpressure-tracker`·`backpressure-failure-tracker`·`breadcrumb-tracker`·`index.ts`의 진행 중 검증 차단(#172)이 함께 씁니다. 한 곳의 판독 변화가 넷에 함께 닿습니다."
   - "셸 문법의 일부만 따라갑니다. 셸이 아닌 소비자가 실행하는 heredoc(`ssh`, `docker exec`, 파일로 쓴 뒤 실행), 본문 안의 명령 치환, 문법 오류는 읽지 않거나 모릅니다."
-  - "주석·본문 안의 연산자가 더는 `passReliable`을 깎지 않으므로, `npm test # a; b⏎true`처럼 검증 뒤에 개행으로 이어진 명령이 있는 줄은 기존 개행 오독(`npm test⏎true`)과 같은 판독이 됩니다."
+  - "주석·본문을 버리는 규칙은 어떤 검증이 보이는지만 정하고 `PASS`를 새로 만들지 않습니다: `#`나 `<<`가 든 명령은 변경 전 판독으로도 읽어 둘 다 신뢰할 때만 `passReliable`입니다(리뷰 r3 반영). `npm test # a; b⏎true`는 전처럼 `PASS`를 남기지 않고, 기존 개행 오독(`npm test⏎true`)은 그대로입니다."
   - "주석이 연산자로 끝나 우연히 읽히던 줄(`# note &⏎npm test`)은 더 읽히지 않습니다."
 references:
   - path: https://github.com/rae-hugo-kim/pylon/issues/176
@@ -56,7 +55,7 @@ references:
   - path: .omp/extensions/harness/gates/backpressure-patterns.mjs
     reason: "`splitTopLevel`의 주석·heredoc 처리와 `classify`의 셸이 읽는 heredoc 판독"
   - path: .omp/extensions/harness/tests/backpressure-patterns.test.mjs
-    reason: "`#176:` 테스트 6건(AC1·AC2·AC3)"
+    reason: "`#176:` 테스트 9건(AC1·AC2·AC3과 두 판독·셸이 읽는 heredoc)"
   - path: .omp/rules/harness-harness_integration_contract.md
     reason: "Known residual surfaces U2 (a)의 (v) 예시 수정(AC5), §3 \"Comments and heredoc bodies are not commands\"(AC4 실측과 잔존면)"
   - path: CHANGELOG.md
