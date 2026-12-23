@@ -172,8 +172,8 @@ const WORD_BREAK = new Set([' ', '\t', '\n', ';', '&', '|', '(', ')', '<', '>'])
 const lineEnd = (cmd, p) => { const nl = cmd.indexOf('\n', p); return nl === -1 ? cmd.length : nl; };
 
 // A substitution or expansion: it has quoting, nesting and `#` / `<<` rules of its own
-// (`${x#y}`, `"$(echo "a # b")"`, `$((1<<2))`, a heredoc that a `$(…)` closes).
-const substAt = (c, n) => c === '`' || (c === '$' && (n === '(' || n === '{'));
+// (`${x#y}`, `"$(echo "a # b")"`, `$((1<<2))`, `"$[ "x" ]"`, a heredoc that a `$(…)` closes).
+const substAt = (c, n) => c === '`' || (c === '$' && (n === '(' || n === '{' || n === '['));
 
 // Whether the unquoted cmd[i] begins something this scanner does not model: a substitution, an
 // ANSI-C / locale quote (`$'…'`, `$"…"`), or a bracket or paren glued to what precedes it — a
@@ -327,11 +327,30 @@ function splitTopLevel(cmd, flags) {
   return { segs, ops, docs };
 }
 
+// ASCII trim: a NBSP at the edge is part of the word to bash. By index — a regex re-scans
+// every blank run inside the segment, and dropped comment lines leave long ones (#176).
+function trimBlanks(s) {
+  let a = 0, b = s.length;
+  while (a < b && ' \t\r\n'.includes(s[a])) a++;
+  while (b > a && ' \t\r\n'.includes(s[b - 1])) b--;
+  return s.slice(a, b);
+}
+
+// What `s.replace(/\s*\)\s*$/, '')` removes — the closing paren of a subshell — found from
+// the end, for the same reason.
+function dropClosingParen(s) {
+  const close = s.lastIndexOf(')');
+  if (close === -1 || /\S/.test(s.slice(close + 1))) return s;
+  let end = close;
+  while (end > 0 && /\s/.test(s[end - 1])) end--;
+  return s.slice(0, end);
+}
+
 // Peel leading wrappers that don't change which program controls the exit.
 // (bash -c "..." is handled separately, by recursion, in classifySegment.)
 function unwrap(seg) {
-  let s = seg.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, ''); // ASCII trim: a NBSP at the edge is part of the word to bash
-  if (s.startsWith('(')) s = s.replace(/^\(\s*/, '').replace(/\s*\)\s*$/, ''); // (subshell)
+  let s = trimBlanks(seg);
+  if (s.startsWith('(')) s = dropClosingParen(s.replace(/^\(\s*/, '')); // (subshell)
   let prev;
   do {
     prev = s;
@@ -416,7 +435,7 @@ export function classifyVerification(command, cwd) {
   const flags = { unsure: false, noPass: false };
   const read = classify(command, 0, project, flags);
   // Without a `#` or a `<<` nothing is dropped and the two readings are one.
-  if (!/#|<</.test(command)) return read;
+  if (typeof command !== 'string' || !/#|<</.test(command)) return read;
   const before = classify(command, 0, project, null); // the command as it was read before #176
   const passReliable = read.passReliable && before.passReliable && !flags.noPass;
   if (!flags.unsure) return { ...read, passReliable };

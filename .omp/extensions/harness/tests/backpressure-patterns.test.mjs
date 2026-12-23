@@ -236,6 +236,7 @@ test('#176: a command the scanner does not model is read both ways — no FAIL l
     'echo ${x:-a # b}; npm test',
     'echo `echo a # b`; npm test',
     'echo "$(echo "a # b")"; npm test',
+    'false && echo "$[ " #" ]"; npm test',                   // `$[…]` inside double quotes nests quotes of its own
     'echo $(date)#x; npm test',                              // `#` after a substitution is still inside the word
     'a=(1 2)#x; npm test',                                   // and after an array assignment
     'a[ 1<<2 ]=v\ntrue; npm test',                           // a subscript is one word: a shift, not a heredoc
