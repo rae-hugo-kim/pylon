@@ -388,7 +388,13 @@ function classifySegment(seg, depth, project, flags) {
 }
 
 // A heredoc is data to the command it feeds — unless that command is a shell, which runs it.
-const readsScript = (seg) => seg !== undefined && /^(?:[\w./-]*\/)?(?:bash|sh)(?=[\s<>]|$)/.test(unwrap(seg));
+// The command word is read with its quoting removed (`"bash"`, `\bash` and `'/bin/bash'` name
+// the same program) and ends at a blank, a redirection or a paren (`bash<<EOF`, `(bash)<<EOF`).
+function readsScript(seg) {
+  if (seg === undefined) return false;
+  const word = unwrap(seg).match(/^(?:[^\s<>&()'"\\]|\\.|'[^']*'|"[^"]*")*/)[0];
+  return /^(?:[\w./-]*\/)?(?:bash|sh)$/.test(word.replace(/\\(.)|['"]/g, '$1'));
+}
 
 // The heredocs a shell reads -> { type, reliable: false } for the first body that holds a
 // verification, else null. Never reliable: a body is several lines run under the fed shell's

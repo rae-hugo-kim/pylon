@@ -197,6 +197,11 @@ test('#176: a heredoc a shell reads is executed — classified, but never passRe
     'echo a; bash <<EOF\nnpm test\nEOF',         // the body belongs to the segment that opened it
     'bash<<EOF\nnpm test\nEOF',                  // a redirection glued to the shell's name
     'bash>out.log<<EOF\nnpm test\nEOF',
+    'bash&>out.log<<EOF\nnpm test\nEOF',
+    '(bash)<<EOF\nnpm test\nEOF',
+    '"bash" <<EOF\nnpm test\nEOF',               // a quoted or escaped name is the same program
+    "'/bin/bash' <<'EOF'\ntrue; npm test\nEOF",
+    '\\bash <<EOF\nnpm test\nEOF',
   ]) failOnlyTest(cmd);
   for (const cmd of [
     'bash <<EOF\necho hi\nEOF',                  // a shell, but no verification in the body
