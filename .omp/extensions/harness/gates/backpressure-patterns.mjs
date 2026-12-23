@@ -32,8 +32,8 @@
 // word, outside quotes, to the end of its line — and the BODY OF A HEREDOC (`<<WORD`,
 // `<<-WORD`, quoted delimiters; up to the delimiter line, or to the end when there is none).
 // Both are dropped before the split, so `echo ready # note; npm test` and
-// `cat <<EOF⏎foo; npm test⏎EOF` are no verification and `npm test # then; deploy` is
-// reliable. A drop that would leave a segment EMPTY leaves an inert `#` instead, so that it
+// `cat <<EOF⏎foo; npm test⏎EOF` are no verification, and `npm test # run the suite` is the
+// reliable test it was. A drop that would leave a segment EMPTY leaves an inert `#` instead, so that it
 // never promotes the NEXT line to a segment's leading command: a newline is not a separator
 // to this classifier, and that is as it was (`# note⏎npm test` read "no verification" before
 // and still does). One heredoc IS executed — the one a shell reads (`bash <<EOF`,
@@ -41,18 +41,17 @@
 // never as passReliable (it can record a FAIL, not a PASS — what the exit of a multi-line
 // script says about the verification inside it is not modelled).
 //
-// This is not a shell parser, and where it cannot tell it does not guess: classifyVerification
-// then reads the command a SECOND time, exactly as it was read before #176, and
-//  - when the command — at any depth — holds a construct the scanner does not model (a
-//    substitution or expansion `$(…)` / backticks / `${…}` / `$[…]` / `$'…'` / `$"…"`, a paren
-//    glued to a word `f()` / `a=(…)` / `<(…)` / `((…))`, `[[ … ]]`, a `<<` it cannot follow, a
-//    `bash -c` payload or fed heredoc body the outer shell rewrites first, nesting past
-//    MAX_DEPTH), it is a verification when EITHER reading sees one (no FAIL is lost) and
-//    passReliable only when BOTH say so (no PASS is gained);
-//  - when it has more than one line and a `#` or `<<` anywhere, it is never MORE reliable
-//    than in the second reading: what a newline starts is not modelled.
-// A heredoc whose delimiter cannot be taken apart hides a body of unknown extent: such a
-// command is never passReliable.
+// This is not a shell parser, so the drops decide WHICH verification is seen and never that a
+// PASS may be recorded: a command holding a `#` or a `<<` is read a SECOND time, exactly as it
+// was read before #176, and is passReliable only when BOTH readings say so — no command is
+// passReliable that was not before. And where the scanner cannot tell it does not guess: when
+// the command — at any depth — holds a construct it does not model (a substitution or
+// expansion `$(…)` / backticks / `${…}` / `$[…]` / `$'…'` / `$"…"`, a paren or bracket glued
+// to a word `f()` / `a=(…)` / `<(…)` / `((…))` / `a[…]`, `[[ … ]]`, a `<<` it cannot follow,
+// a `bash -c` payload or fed heredoc body the outer shell rewrites first, nesting past
+// MAX_DEPTH), it is a verification when EITHER reading sees one (no FAIL is lost). A heredoc
+// whose delimiter cannot be taken apart hides a body of unknown extent: such a command is
+// never passReliable.
 //
 // passReliable: whether a *success* should be trusted as a passing verification.
 // PostToolUse fires when the OVERALL shell exit is 0, which does NOT imply the
@@ -174,27 +173,28 @@ const lineEnd = (cmd, p) => { const nl = cmd.indexOf('\n', p); return nl === -1 
 
 // A substitution or expansion: it has quoting, nesting and `#` / `<<` rules of its own
 // (`${x#y}`, `"$(echo "a # b")"`, `$((1<<2))`, a heredoc that a `$(…)` closes).
-const substAt = (c, n) => c === '`' || (c === '$' && (n === '(' || n === '{' || n === '['));
+const substAt = (c, n) => c === '`' || (c === '$' && (n === '(' || n === '{'));
 
 // Whether the unquoted cmd[i] begins something this scanner does not model: a substitution, an
-// ANSI-C / locale quote (`$'…'`, `$"…"`), a `[[ … ]]` conditional (its regex operands take
-// `(`, `#`, `<` literally), or a paren glued to what precedes it — an array, a function, a
-// process substitution, an arithmetic command. (A subshell's paren begins a word.)
+// ANSI-C / locale quote (`$'…'`, `$"…"`), or a bracket or paren glued to what precedes it — a
+// subscript (`a[ #x ]=1` and `a[1<<2]=v` are one word), `$[…]`, the second bracket of a
+// `[[ … ]]` conditional (its regex operands take `(`, `#`, `<` literally), an array, a
+// function, a process substitution, an arithmetic command. (A subshell's paren and the `[`
+// command begin a word.)
 const opaqueAt = (cmd, i) => {
   const c = cmd[i], n = cmd[i + 1], before = cmd[i - 1];
   if (c === '$' && (n === "'" || n === '"')) return true;
-  if (c === '[' && n === '[') return true;
+  if (c === '[') return i > 0 && !WORD_BREAK.has(before);
   if (c === '(' && i > 0) return !WORD_BREAK.has(before) || before === '<' || before === '>' || before === '(';
   return substAt(c, n);
 };
 
 // The redirection `<<[-]WORD` at cmd[i] -> { delim, dash, literal, end }: the delimiter after
 // quote removal, whether `-` strips leading tabs, whether any part of WORD was quoted (bash then
-// takes the body literally), and where WORD ends. null when it is not followed: no word; a word
-// this does not take apart (an expansion, an escaped newline, an escape or expansion inside
-// double quotes, an unclosed quote); or `<<` inside a word with a `[` (`a[1<<2]=v` is a shift).
+// takes the body literally), and where WORD ends. null when it is not followed: no word, or a
+// word this does not take apart (an expansion, an escaped newline, an escape or expansion
+// inside double quotes, an unclosed quote, a tab leading the delimiter of a `<<-`).
 function heredocOpen(cmd, i) {
-  for (let k = i - 1; k >= 0 && !WORD_BREAK.has(cmd[k]); k--) if (cmd[k] === '[') return null;
   let j = i + 2;
   const dash = cmd[j] === '-';
   if (dash) j++;
@@ -214,7 +214,8 @@ function heredocOpen(cmd, i) {
       delim += cmd[j + 1]; literal = true; j += 2;
     } else { delim += c; j++; }
   }
-  return j === start ? null : { delim, dash, literal, end: j };
+  if (j === start || (dash && delim.startsWith('\t'))) return null;
+  return { delim, dash, literal, end: j };
 }
 
 // Whether the newline at cmd[end] is escaped: an ODD number of backslashes right before it.
@@ -260,8 +261,6 @@ function dropHeredocs(cmd, i, pending, docs) {
   return p;
 }
 
-const blank = (s) => /^[ \t\r\n]*$/.test(s);
-
 // Quote-aware split into top-level segments + the operators between them.
 // Returns { segs, ops, docs } with ops.length === segs.length - 1; ops[i] is the operator
 // between segs[i] and segs[i+1] (one of && || ; | &). With `flags` (#176) comment text and
@@ -274,6 +273,13 @@ function splitTopLevel(cmd, flags) {
   let cur = '', i = 0, q = null; // q = "'" or '"' while inside that quote
   let prevGt = false;            // last emitted char was an UNescaped, UNquoted top-level `>`
   let escEnd = -1, joined = -1;  // end of the last backslash pair / of the last backslash-newline that began a word
+  // Whether `cur` holds only blanks so far — tracked incrementally: a segment can be the whole command.
+  let seg = -1, seen = 0, solid = false;
+  const blank = () => {
+    if (seg !== segs.length) { seg = segs.length; seen = 0; solid = false; }
+    for (; !solid && seen < cur.length; seen++) solid = !' \t\r\n'.includes(cur[seen]);
+    return !solid;
+  };
   // bash opens a comment at a `#` that BEGINS a word: at the very start, or right after an
   // unquoted, unescaped metacharacter — looking through backslash-newlines, which join two
   // lines and belong to no word. (`a#b`, `$#`, `\#`, `""#x` and `\ #x` begin none.)
@@ -293,7 +299,7 @@ function splitTopLevel(cmd, flags) {
     }
     if (flags) {
       // A comment runs to the end of its line and executes nothing: its text is dropped.
-      if (c === '#' && beginsWord(i)) { if (blank(cur)) cur += c; prevGt = false; i = lineEnd(cmd, i); continue; }
+      if (c === '#' && beginsWord(i)) { if (blank()) cur += c; prevGt = false; i = lineEnd(cmd, i); continue; }
       if (c === '<' && n === '<') {
         if (cmd[i + 2] === '<') { cur += '<<<'; prevGt = false; i += 3; continue; } // here-string: no body
         const doc = heredocOpen(cmd, i);
@@ -301,7 +307,7 @@ function splitTopLevel(cmd, flags) {
         flags.unsure = flags.noPass = true;
       }
       // The newline that ends a line with heredocs: their bodies are dropped.
-      if (c === '\n' && pending.length) { i = dropHeredocs(cmd, i, pending, docs); cur += blank(cur) ? '\n#\n' : '\n'; prevGt = false; continue; }
+      if (c === '\n' && pending.length) { i = dropHeredocs(cmd, i, pending, docs); cur += blank() ? '\n#\n' : '\n'; prevGt = false; continue; }
       if (opaqueAt(cmd, i)) flags.unsure = true;
     }
     if (c === '&' && n === '&') { segs.push(cur); ops.push('&&'); cur = ''; prevGt = false; i += 2; continue; }
@@ -363,7 +369,7 @@ function classifySegment(seg, depth, project, flags) {
 }
 
 // A heredoc is data to the command it feeds — unless that command is a shell, which runs it.
-const readsScript = (seg) => seg !== undefined && /^(?:[\w./-]*\/)?(?:bash|sh)(?=\s|$)/.test(unwrap(seg));
+const readsScript = (seg) => seg !== undefined && /^(?:[\w./-]*\/)?(?:bash|sh)(?=[\s<>]|$)/.test(unwrap(seg));
 
 // The heredocs a shell reads -> { type, reliable: false } for the first body that holds a
 // verification, else null. Never reliable: a body is several lines run under the fed shell's
@@ -409,10 +415,8 @@ export function classifyVerification(command, cwd) {
   const project = projectPatterns(cwd);
   const flags = { unsure: false, noPass: false };
   const read = classify(command, 0, project, flags);
-  // More than one line and a `#` or `<<` somewhere: a newline is not a separator here, so the
-  // drops decide which verification is seen but must not make the command more reliable.
-  const guarded = typeof command === 'string' && /#|<</.test(command) && command.trimEnd().includes('\n');
-  if (!flags.unsure && !guarded) return read;
+  // Without a `#` or a `<<` nothing is dropped and the two readings are one.
+  if (!/#|<</.test(command)) return read;
   const before = classify(command, 0, project, null); // the command as it was read before #176
   const passReliable = read.passReliable && before.passReliable && !flags.noPass;
   if (!flags.unsure) return { ...read, passReliable };
