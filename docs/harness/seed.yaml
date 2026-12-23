@@ -1,5 +1,6 @@
 name: classifier-comment-heredoc-176
-status: approved
+status: done
+completed: 2026-12-23
 version: 2
 task_id: "20261223-163250-0815"
 # gh-loop worker Stage 2에 따라 이슈 #176 본문(문제, 2026-12-22 실측, 닿는 곳, 제안 범위, 비범위)과 사용자 결정 댓글
