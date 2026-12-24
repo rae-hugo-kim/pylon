@@ -84,6 +84,217 @@ test('passReliable is false when an operator can swallow the failure', () => {
   }
 });
 
+// --- #176: a shell comment and a heredoc body are not commands. bash runs neither, so a
+// verification written only there must not classify (it recorded PASS for a test that never ran).
+// Every shape below was run through bash 5.2.21 with markers in place of the verification.
+const read = (cmd) => classifyVerification(cmd);
+const notVerification = (cmd) =>
+  assert.equal(read(cmd).isVerification, false, `should NOT be verification: ${JSON.stringify(cmd)}`);
+const reliableTest = (cmd) =>
+  assert.deepEqual(read(cmd), { isVerification: true, type: 'test', passReliable: true }, JSON.stringify(cmd));
+// Seen (its failure records FAIL) but never a source of PASS.
+const failOnlyTest = (cmd) =>
+  assert.deepEqual(read(cmd), { isVerification: true, type: 'test', passReliable: false }, JSON.stringify(cmd));
+
+test('#176: a verification that sits inside a shell comment is not classified', () => {
+  for (const cmd of [
+    'echo ready # note; npm test',             // bash runs `echo ready` only
+    'true # && npm test',
+    'bash -c "echo ready # note; npm test"',   // the same comment inside a nested shell
+    "bash -c 'true # && npm test'",
+    'echo a;#b; npm test',                     // `;` ends the word, so `#` begins one
+    'echo a\t# c; npm test',                   // so does a tab
+    'echo a\n# c; npm test',                   // a newline
+    'true &# c; npm test',                     // `&`
+    'echo a |# c; npm test',                   // `|`
+    '(# c; npm test\necho sub)',               // `(`
+    '(echo a)# c; npm test',                   // and the `)` of a subshell
+    'echo a \\\n# c; npm test',                // a backslash-newline joins the lines: `#` still begins a word
+    "echo a # don't; npm test",                // a quote character inside a comment opens nothing
+    'bash -c "true" # "; npm test"',           // a comment after the payload is not part of the payload
+    '# npm test',
+    'echo ready # npm test',
+  ]) notVerification(cmd);
+});
+
+test('#176: a `#` that begins no comment hides nothing, and a comment after the verification changes nothing', () => {
+  for (const cmd of [
+    'echo "a # b"; npm test',        // quoted
+    "echo 'a # b'; npm test",
+    'echo a#b; npm test',            // inside a word
+    'echo $# ; npm test',            // the positional-parameter count
+    'echo ${#arr[@]}; npm test',     // an array length
+    'echo $((2#101)); npm test',     // an arithmetic base
+    'echo \\# x; npm test',          // escaped
+    'echo \\ #x; npm test',          // after an ESCAPED blank: still inside the word
+    'echo ""#x; npm test',           // after a closing quote: still inside the word
+    'echo a\r#b; npm test',          // a CR is not shell whitespace
+    'npm test # run the suite',
+    "bash -c 'npm test -q' # '",     // a comment after a payload is not part of the payload
+  ]) reliableTest(cmd);
+});
+
+test('#176: no command is passReliable that was not before — a drop never earns a PASS', () => {
+  for (const cmd of [
+    // bash runs the test alone in these; the operators in the comment made them unreliable before.
+    'npm test # then; deploy',
+    'npm test # || true',
+    'npm test # | tee log',
+    // The comment hid the payload and the subshell before: seen now, as a verification that can fail.
+    'bash -c "npm test" # run',
+    '(npm test) # c',
+    // The line exits 0 and the test failed or never ran: the comment must not make that a PASS.
+    'exit 0 && npm test # c; x',
+    'sh -s || npm test # ); }',
+    'npm test && a[ #foo ]=1 || true',            // a subscript is one word: bash sees no comment here
+  ]) failOnlyTest(cmd);
+});
+
+test('#176: a verification that sits inside a heredoc body is not classified', () => {
+  for (const cmd of [
+    'cat <<EOF\nfoo; npm test\nEOF',
+    'cat > run.sh <<EOF\nset -e; npm test\nEOF',
+    'cat <<EOF\nfoo && npm test\nEOF',
+    'cat <<EOF\n# note; npm test\nEOF',
+    'cat <<EOF\nnpm test\nEOF',
+    "cat <<'EOF'\nfoo; npm test\nEOF",                   // quoted delimiters
+    'cat <<"EOF"\nfoo; npm test\nEOF',
+    'cat <<\\EOF\nfoo; npm test\nEOF',
+    'cat << EOF\nfoo; npm test\nEOF',                    // a blank before the delimiter
+    'cat <<-EOF\n\tfoo; npm test\n\tEOF',                // <<- : tab-indented body and delimiter line
+    'cat <<EOF\nfoo\n\tEOF\nbar; npm test\nEOF',         // without `-` a tab-indented delimiter line is body
+    'cat <<EOF\nfoo \\\nEOF\nbar; npm test\nEOF',        // unquoted delimiter: a backslash-newline joins the `EOF` line away
+    'cat <<EOF\n  foo; npm test\n  EOF',                 // no delimiter line at all: bash reads the body to the end
+    "cat <<EOF\nit's; npm test\nEOF",                    // a quote character in the body opens nothing
+    'cat <<EOF;\nnpm test\nEOF',                         // body text right after an operator is still body
+    'cat <<A; cat <<B\na; npm test\nA\nb; npm test\nB',  // two heredocs on one line, read in order
+    'cat <<EOF # c\nfoo; npm test\nEOF',                 // a comment on the heredoc's own line
+    'bash -c "cat <<EOF\nfoo; npm test\nEOF"',           // inside a nested shell
+  ]) notVerification(cmd);
+});
+
+test('#176: a heredoc hides only its body — the commands around it still classify', () => {
+  for (const cmd of [
+    'cat <<EOF && npm test\nbody\nEOF',                  // the rest of the heredoc's own line is command text
+    'cat <<EOF\nbody\nEOF\nfoo; npm test',               // after the delimiter line the text is commands again
+    'cat <<-EOF\n\tbody\n\tEOF\nfoo; npm test',          // <<- : the tab-indented delimiter line ends the body
+    'cat <<-EOF\n\\\n\tEOF\ntrue; npm test',             // <<- strips the tabs that lead the JOINED line
+    "cat <<'EOF'\nfoo \\\nEOF\nbar; npm test",           // quoted delimiter: a backslash-newline joins nothing
+    'cat <<EOF\nfoo \\\\\nEOF\nbar; npm test',           // two backslashes escape each other, not the newline
+    "cat <<''\nbody\n\nfoo; npm test",                   // an empty delimiter ends at the first empty line
+    'cat <<< EOF\nfoo; npm test',                        // a here-string has no body
+  ]) reliableTest(cmd);
+});
+
+test('#176: a heredoc a shell reads is executed — classified, but never passReliable', () => {
+  for (const cmd of [
+    'bash <<EOF\nnpm test\nEOF',
+    'bash <<EOF\nfoo; npm test\nEOF',
+    "sh -s <<'EOF'\ncd app && npm test\nEOF",
+    'sudo bash -eu <<EOF\nnpm test\nEOF',
+    '/bin/bash <<EOF\nnpm test\nEOF',
+    'cat <<EOF | bash\nnpm test\nEOF',           // piped straight into a shell
+    'echo a; bash <<EOF\nnpm test\nEOF',         // the body belongs to the segment that opened it
+    'bash<<EOF\nnpm test\nEOF',                  // a redirection glued to the shell's name
+    'bash>out.log<<EOF\nnpm test\nEOF',
+    'bash&>out.log<<EOF\nnpm test\nEOF',
+    '(bash)<<EOF\nnpm test\nEOF',
+    '"bash" <<EOF\nnpm test\nEOF',               // a quoted or escaped name is the same program
+    "'/bin/bash' <<'EOF'\ntrue; npm test\nEOF",
+    '\\bash <<EOF\nnpm test\nEOF',
+  ]) failOnlyTest(cmd);
+  for (const cmd of [
+    'bash <<EOF\necho hi\nEOF',                  // a shell, but no verification in the body
+    'python3 - <<EOF\nfoo; npm test\nEOF',       // not a shell: the body is data
+    'cat <<EOF | grep sh\nfoo; npm test\nEOF',
+    'cat <<EOF; bash\nnpm test\nEOF',            // `;` is not a pipe: that bash does not read the heredoc
+  ]) notVerification(cmd);
+});
+
+test('#176: dropping a comment or a heredoc body does not promote the next line (how a newline reads is unchanged)', () => {
+  // Non-goal of #176: a newline is not a command separator to this classifier. These read
+  // "no verification" before the change and still do, although bash runs `npm test` in each.
+  for (const cmd of [
+    '# note\nnpm test',
+    'echo a; # c\nnpm test',
+    'echo ready # note\nnpm test',
+    'echo a # c\ntrue; # d\nnpm test',           // an empty segment after one that was not
+    '\r # c\nnpm test',                          // a CR is trimmed like a blank
+    'cat <<EOF;\nbody\nEOF\nnpm test',
+  ]) notVerification(cmd);
+  // In a command of more than one line a drop never makes the line MORE reliable than it was:
+  // an operator inside the dropped part made these unreliable before, and they stay unreliable.
+  for (const cmd of [
+    'npm test # note; echo ok\ntrue',            // the exit is `true`'s
+    'npm test <<EOF\na; b\nEOF\ntrue',
+    'npm test\n<<EOF # c || true',               // the drop sits on a later line than the verification
+    'npm test <<EOF\nyes; no\nEOF',
+    'cat <<EOF; npm test\nfoo; bar\nEOF',
+  ]) failOnlyTest(cmd);
+});
+
+test('#176: a command the scanner does not model is read both ways — no FAIL lost, no PASS gained', () => {
+  // bash RUNS the verification in each: a `#` or `<<` inside a substitution, an expansion, a
+  // conditional or a rewritten payload is not what it looks like to a flat scan, so the
+  // verification stays seen (and is not a source of PASS).
+  for (const cmd of [
+    'echo ${x:-a # b}; npm test',
+    'echo `echo a # b`; npm test',
+    'echo "$(echo "a # b")"; npm test',
+    'false && echo "$[ " #" ]"; npm test',                   // `$[…]` inside double quotes nests quotes of its own
+    'echo $(date)#x; npm test',                              // `#` after a substitution is still inside the word
+    'a=(1 2)#x; npm test',                                   // and after an array assignment
+    'a[ 1<<2 ]=v\ntrue; npm test',                           // a subscript is one word: a shift, not a heredoc
+    '[[ $b =~ ( #[0-9]+) ]] && echo m; npm test',            // a regex group is not a subshell
+    'x=$(cat <<EOF\nfoo\nEOF) && npm test',                  // inside `$(…)` the `)` ends the heredoc
+    'echo $((1<<2))\nfoo; npm test',                         // an arithmetic shift is not a heredoc
+    '((x = 1<<3))\nfoo; npm test',
+    'bash -c "echo \\"a #b\\"; npm test"',                   // the outer shell unescapes the payload first
+    'bash -c "echo \\\\ # x; npm test"',                     // (`\\` becomes `\`, which escapes the blank before `#`)
+    'bash -c "bash -c \'echo \\"a # b\\"; npm test\'"',      // …also for a payload nested inside it
+    'bash <<EOF\necho \\\\ # ; npm test\nEOF',               // …and for a body under an unquoted delimiter
+  ]) failOnlyTest(cmd);
+  // The verification fails (or never runs) and the command still exits 0: unreliable before,
+  // and no drop makes it reliable.
+  for (const cmd of [
+    'npm test ${X:- #1} || true',
+    'npm test `true # note` || true',
+    'npm test "$(echo "a # b")" || true',
+    'npm test && [[ $msg =~ (#[0-9]+) ]] || echo none',
+    'bash -c "npm test -t \\"issue #1\\" || true"',
+    'bash -c "true" "x; npm test # || true"',                // a second word after the payload: not the script
+    "bash -c 'npm test '\"' # '\"' || true'",                // quotes concatenated into one payload
+    "bash -c 'echo '\"' # '\"'; npm test'",                  // (here the test runs: the `#` is quoted for the inner shell)
+    'bash -c \'npm test # || true\' && true\ntrue',          // a drop inside a payload, text on a later line
+    'npm test $(cat <<EOF\nx\nEOF) || true',
+  ]) failOnlyTest(cmd);
+  // Each construct on its own raises the second reading (a flat scan drops the test after the `#`).
+  for (const cmd of [
+    "echo $'a' # c; npm test",
+    'echo $"a" # c; npm test',
+    'echo $[1+2] # c; npm test',
+    'echo "${x}" # c; npm test',
+    'echo "`date`" # c; npm test',
+    'f() { :; } # c; npm test',
+    'cat <(true) # c; npm test',
+    '(( x )) # c; npm test',
+  ]) failOnlyTest(cmd);
+});
+
+test('#176: a `<<` the scanner cannot follow hides a body of unknown extent — never passReliable', () => {
+  for (const cmd of [
+    "cat <<$'EOF'\nfoo; npm test\nEOF",                  // bash runs nothing here: this read reliable before
+    "npm test <<$'EOF' &&\nx\nEOF\nfalse || true",
+    'cat <<"E$x"\nfoo; npm test\nE$x',                   // an expansion inside a double-quoted delimiter
+    'cat <<A$(echo b)\nx\nA$(echo b)\nfoo; npm test',    // a delimiter holding a command substitution
+    'cat <<EO\\\nF\nbody\nEOF\ntrue; npm test',          // a delimiter split by a backslash-newline
+    'arr[1<<2]=v\nfoo; npm test',                        // a shift in a subscript: read both ways, like `$[1<<2]`
+    'echo $[1<<2]\nfoo; npm test',
+    "cat <<-'\tEOF'\nx\n\tEOF\ntrue; npm test",          // a tab leading the delimiter of a `<<-`
+  ]) failOnlyTest(cmd);
+  notVerification('cat <<"E\\"OF"\n"; npm test\nE"OF');   // an escaped quote in a delimiter, and bash runs nothing
+});
+
 // --- #48-3: project registry docs/harness/verify-commands.json (literal leading-token prefixes)
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
 import { spawn } from 'node:child_process';
