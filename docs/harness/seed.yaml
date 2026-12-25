@@ -1,6 +1,6 @@
 name: classifier-shortcircuit-redirect-181
 status: approved
-version: 1
+version: 2
 task_id: "20261226-050655-aca7"
 # gh-loop worker Stage 2에 따라 이슈 #181 본문(문제, 2026-12-24 실측, 닿는 곳, 제안 범위, AC1~AC5, "관련")과 사용자 결정
 # 댓글 둘을 명세로 삼습니다. (1) "dispatch 전 사용자 결정 — 수용 기준, 리다이렉션 범위, \"관련\" 절"(2026-12-25,
@@ -21,9 +21,9 @@ goal: >
   않은 검증은 `PASS`로 기록되지 않고, 리다이렉션을 붙여 쓴 검증의 실패는 `FAIL`로 기록돼요.
 constraints:
   - "코드 로직 변경이므로 RED→GREEN→TIDY를 따릅니다."
-  - "#176의 원칙을 지킵니다: 변경 전에 `passReliable`이 아니던 명령은 변경 뒤에도 아닙니다. 이번에 새로 읽는 줄(붙여 쓴 리다이렉션, 스크립트 뒤에 단어나 리다이렉션이 붙은 `bash -c`)은 실패만 `FAIL`로 기록하고 성공은 `PASS`로 쓰지 않습니다."
-  - "`X || 검증` 꼴은 사용자 결정 A를 따릅니다: 검증(이 든 파이프라인) 바로 앞 연산자가 `||`이면 불신이고, 더 왼쪽의 `||`(`cd sub || exit 1; npm test`)는 판독을 바꾸지 않습니다."
-  - "`exit`·`return`은 결정 요청 1번대로 다룹니다: 줄을 0으로 끝낼 수 있으면 불신이고, 0이 아닌 리터럴 숫자(256의 배수 제외)와 `||` 바로 뒤의 인자 없는 `exit`는 그대로 두며, 자기만 끝내는 서브셸 `(exit 0)`은 뺍니다. `exec`는 명령이 붙으면 불신이고 리다이렉션만 붙으면 그대로 둡니다(실측으로 정했습니다)."
+  - "#176의 원칙을 지킵니다: 변경 전에 `passReliable`이 아니던 명령은 변경 뒤에도 아닙니다. 이번에 새로 읽는 줄(붙여 쓴 리다이렉션, 스크립트 뒤에 단어나 리다이렉션이 붙은 `bash -c`)은 실패만 `FAIL`로 기록하고 성공은 `PASS`로 쓰지 않습니다. 이 원칙은 구성으로 지킵니다(리뷰 r1 반영): `-c`가 든 명령은 #181 이전과 똑같은 방식으로 한 번 더 읽어 두 판독이 모두 신뢰할 때만 `passReliable`이고, 새로 읽는 세그먼트는 실패 기록에만 쓰며 줄의 `PASS`는 전에도 읽히던 세그먼트에서만 나옵니다(전에 신뢰하던 `npm run lint>lint.log && npm test`의 `PASS`를 빼지 않습니다)."
+  - "`X || 검증` 꼴은 사용자 결정 A를 따릅니다: 검증(이 든 파이프라인) 바로 앞 연산자가 `||`이면 불신이고, 더 왼쪽의 `||`(`cd sub || exit 1; npm test`)는 판독을 바꾸지 않습니다. 검증을 감싼 열린 `(`·`{` 그룹의 바로 앞 연산자가 `||`인 줄(`true || (true && npm test && true)`)도 같은 규칙에 듭니다(그 `||`가 건너뛰는 것이 그 그룹이므로)."
+  - "`exit`·`return`은 결정 요청 1번대로 다룹니다: 줄을 0으로 끝낼 수 있으면 불신이고, 0이 아닌 리터럴 숫자(256의 배수 제외)와 `||` 바로 뒤의 인자 없는 `exit`는 그대로 두며, 자기만 끝내는 서브셸 `(exit 0)`은 뺍니다(단어 뒤에 짝 없는 `)`가 있으면 그 서브셸만 끝납니다). `exec`는 명령이 붙으면 불신이고 리다이렉션만 붙으면 그대로 둡니다(실측으로 정했습니다)."
   - "비범위는 고치지 않습니다. 범위 밖에서 찾은 것은 PR 본문 \"범위 밖 관찰\"에 적고 새 이슈를 만들지 않습니다(열린 gh-loop 이슈가 상한을 넘었습니다. `/tmp` 누수는 #182를 참조합니다)."
   - "실측은 `/tmp`의 임시 디렉터리에서 하고 끝나면 지웁니다. 이 워크트리와 메인 체크아웃의 `.omp/harness-state/`와 호스트 설정(`~/.omp`)을 실측으로 바꾸지 않습니다. 환경 변수는 서브셸이나 명령 접두로만 바꿉니다."
   - "하네스 가드가 막으면 돌아가지 않고 결정 요청으로 묻습니다."
@@ -48,20 +48,20 @@ assumptions:
   - "기준 셸은 bash이고 `sh -c`는 이 호스트에서 dash입니다(실측 bash 5.2.21 — `/usr/bin/bash`, dash 0.5.12). `&&`와 `||`는 우선순위가 같고 왼쪽부터 묶이므로, 검증이 건너뛰어지면서 줄이 exit 0이 되는 것은 검증의 파이프라인 바로 앞 연산자가 `||`일 때뿐입니다."
   - "분류기는 앞 명령의 결과를 모르므로 줄의 모양으로 정합니다. 그래서 `false || npm test`처럼 테스트가 실제로 도는 줄도 불신이 되고(과차단), 실패는 그대로 `FAIL`로 기록됩니다."
   - "`return`은 bash에서 함수 밖이면 오류를 내고 다음 명령으로 가지만 dash는 조용히 끝나므로, 셸을 모르는 분류기는 `exit`와 같이 다룹니다."
-  - "명령 자리의 리터럴 `exit`·`return`·`exec`만 봅니다. 명령은 `unwrap`이 벗기는 감싸개와 예약어(`{`, `!`, `if`, `then`, `elif`, `else`, `while`, `until`, `do`) 뒤에 올 수 있습니다."
+  - "명령 자리의 리터럴 `exit`·`return`·`exec`만 봅니다. 명령 자리는 세그먼트 앞머리에서 공백, 줄 이음, 여는 괄호, 예약어(`{`, `!`, `if`, `then`, `elif`, `else`, `while`, `until`, `do`), `time`과 그 옵션, `case`의 머리와 갈래 표지, 대입, 리다이렉션을 건너뛴 다음 단어입니다(리뷰 r1 반영 — `2>/dev/null exit 0 && npm test`, `A=\"x y\" exit 0 && npm test`, `case x in x) exit 0;; esac; npm test`). `env`·`nice`처럼 그 단어를 외부 프로그램으로 실행하는 감싸개 뒤는 명령 자리가 아닙니다(`env exit 0; npm test`는 테스트가 돕니다)."
   - "실측 환경은 이 호스트(WSL2), bash 5.2.21, dash 0.5.12, node v24.13.0, 2026-12-25·26입니다. 변경 전 대조는 main `ca27360`의 `.omp/extensions/harness`를 `/tmp`에 푼 사본이고, 게이트 스크립트 직접 실행과 실제 `index.ts` 핸들러(`tests/helpers/harness-handlers.mjs`)에 `tool_result`를 준 두 경로로 쟀습니다. 중첩 omp 세션은 돌리지 않았습니다."
 risks:
   - "분류기는 `backpressure-tracker`·`backpressure-failure-tracker`·`breadcrumb-tracker`·`index.ts`의 진행 중 검증 차단(#172)이 함께 씁니다. `passReliable`은 `backpressure-tracker`만 읽고, 나머지 셋은 `isVerification`·`type`을 읽으므로 (1)·(2)의 판독 변화가 넷에 함께 닿습니다."
-  - "과차단이 생깁니다: `false || npm test`, 타지 않은 가드(`[ -d sub ] || { echo skip; exit 0; }; npm test`), bash의 `return`, 파이프라인·백그라운드·여러 명령 서브셸 안의 `exit`/`exec`, 분류기가 풀지 못하는 `exec` 리다이렉션은 실제로 통과해도 `PASS`가 기록되지 않습니다."
-  - "셸 문법의 일부만 따라갑니다. `\"exit\" 0`, `command exit 0`, `eval exit 0`, 함수·`trap` 안의 `exit`는 모델하지 않아 여전히 신뢰로 읽힙니다."
+  - "과차단이 생깁니다: `false || npm test`, 타지 않은 가드(`[ -d sub ] || { echo skip; exit 0; }; npm test`), bash의 `return`, 파이프라인·백그라운드나 뒤 세그먼트에서 닫히는 서브셸 안의 `exit`/`exec`, 분류기가 풀지 못하는 `exec` 리다이렉션은 실제로 통과해도 `PASS`가 기록되지 않습니다."
+  - "셸 문법의 일부만 따라갑니다. `\"exit\" 0`, `command exit 0`, `eval exit 0`, `$EMPTY exit 0`, 함수·`trap` 안의 `exit`는 모델하지 않아 여전히 신뢰로 읽힙니다."
   - "새로 읽는 줄은 `PASS`를 만들지 못하므로, `npm test>out.log`가 실패한 뒤 같은 줄이 성공해도 `FAIL`이 남습니다. `npm test > out.log`나 `npm test`로 다시 돌려야 풀립니다."
 references:
   - path: https://github.com/rae-hugo-kim/pylon/issues/181
     reason: "명세(문제·실측·제안 범위·AC1~AC5·\"관련\")와 사용자 결정 댓글 둘(issuecomment-8059892056, issuecomment-8074748499), 워커의 결정 요청(issuecomment-8060323478)"
   - path: .omp/extensions/harness/gates/backpressure-patterns.mjs
-    reason: "`shellScript`(`bash -c`의 첫 단어), `gluedRedirect`·`classifySegment`(붙여 쓴 리다이렉션), `pipelineStart`·`mayEndShell`·`classify`(검증 없이 성공할 수 있는 줄)"
+    reason: "`shellScript`·`shellScriptBefore181`(`bash -c`의 첫 단어와 이전 판독), `gluedRedirect`·`classifySegment`(붙여 쓴 리다이렉션, 새로 읽는 세그먼트), `skippable`·`enclosingGroups`·`mayEndShell`·`classify`(검증 없이 성공할 수 있는 줄), `classifyVerification`(판독 결합)"
   - path: .omp/extensions/harness/tests/backpressure-patterns.test.mjs
-    reason: "`#181:` 테스트 6건(AC1·AC2·AC3과 `exit`·`exec` 규칙)"
+    reason: "`#181:` 테스트 7건(AC1·AC2·AC3과 `||`·`exit`·`exec` 규칙, 새로 읽는 세그먼트가 `PASS`를 가리지 않는 것)"
   - path: .omp/extensions/harness/tests/backpressure-writers.test.mjs
     reason: "`(#181)` 테스트 4건(트래커까지 `FAIL`이 남는 것, 붙여 쓴 리다이렉션의 실패 기록, 가드가 `PASS`를 잃지 않는 것)"
   - path: .omp/rules/harness-harness_integration_contract.md
