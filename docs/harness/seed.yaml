@@ -1,75 +1,78 @@
-name: classifier-r8-wording-184
-status: done
-completed: 2026-12-30
+name: flaky-clock-tmpdir-tests-186
+status: approved
 version: 1
-task_id: "20261230-174403-9cb6"
-# gh-loop worker Stage 2에 따라 이슈 #184 본문(출처, 관측 표 L1~L5·S1~S3, U1, "재지 않은 것", 수용 기준 AC1~AC4, 비범위)과
-# dispatch 기록(2026-12-30, issuecomment-8215006534 — `omp-dispatch/v1` 튜플: risk medium, files 6, depth low, AC 4)을 명세로
-# 삼습니다. 코디네이터가 워커 프롬프트로 전한 경계 넷도 명세에 포함합니다. (1) 분류기의 판독을 바꾸지 않습니다(AC4 —
-# `backpressure-patterns.mjs`는 주석만 고칩니다). (2) U1을 닫는 것(정규식의 `\w`를 유니코드 글자·숫자로 넓히기)은 비범위입니다 —
-# 사용자가 2026-12-30 머지 결정에서 선택지 C를 고르지 않았습니다. (3) 이슈의 재현 값은 #181 워커와 리뷰 r8의 보고를 옮긴
-# 것이므로 고치기 전에 `/usr/bin/bash`와 분류기로 다시 재고, 이슈의 "실제" 열과 실측이 다르면 실측을 따르며 그 차이를 PR 본문에
-# 적습니다. (4) 계약 문서와 CHANGELOG의 문단은 한 줄이므로 행 번호가 아니라 인용한 문구로 찾습니다. 이슈는 사용자가 #181 머지
-# 결정에서 고른 후속 이슈이고("ㅇㅇ A, 후속 이슈로 진행해줘.", 2026-12-30) 수용 기준은 dispatch 튜플(AC 4)로 확정됐으므로
-# 처음부터 approved로 씁니다. 직전 완료 seed(classifier-shortcircuit-redirect-181)는 git 이력에 보존합니다.
+task_id: "20261230-205627-899f"
+# gh-loop worker Stage 2에 따라 이슈 #186 본문(출처, 묶음 1의 관측 표 T1~T4, 수용 기준 AC1~AC4, 비범위)과 댓글 둘을 명세로
+# 삼습니다: "dispatch 범위 결정"(2026-12-30, issuecomment-8218310995 — 범위는 묶음 1과 AC1~AC4이고 묶음 2(R1~R6)와 AC5는
+# #187로 옮겼습니다)과 dispatch 기록(issuecomment-8218311389 — `omp-dispatch/v1` 튜플: risk medium, files 6, depth high, AC 4).
+# 코디네이터가 워커 프롬프트로 전한 경계 다섯도 명세에 포함합니다. (1) 범위는 묶음 1뿐이고 분류기
+# (`gates/backpressure-patterns.mjs`)와 계약 문서의 분류기 문단은 건드리지 않습니다. (2) 테스트 파일만 고치고, 게이트나
+# `index.ts`를 고쳐야 한다고 판단되면 고치지 않고 결정 요청으로 올립니다. (3) 테스트가 지키는 성질과 테스트 수를 그대로 둡니다
+# (skip, 삭제, 무조건 재시도, 근거 없는 임계 완화 금지). (4) 이슈의 값은 #184 워커와 verifier의 보고를 옮긴 것이므로 고치기 전에
+# 재현하고, 재현하지 못한 것은 추측으로 고치지 않습니다. (5) AC3의 연속 5회는 마지막 수정 뒤의 실행으로 세고 실패한 실행을 빼지
+# 않습니다. 범위는 사용자가 dispatch 질문에서 골랐고 수용 기준은 dispatch 튜플(AC 4)로 확정됐으므로 처음부터 approved로 씁니다.
+# 직전 완료 seed(classifier-r8-wording-184)는 git 이력에 보존합니다.
 goal: >
-  #184: #181(PR #183)의 리뷰 r8이 남긴 low 지적 가운데 리포에 실린 글 여섯(L1·L2·L3·L4·S1·S2)과 빠진 테스트 하나(L5)를
-  고치고, 따옴표 없는 비ASCII 대입 값의 과차단(U1)을 비용 목록에 이름으로 적습니다. 분류기 주석
-  (`.omp/extensions/harness/gates/backpressure-patterns.mjs`), 통합 계약 문서(`.omp/rules/harness-harness_integration_contract.md`
-  §3 "What bash runs decides what is read" 문단), `CHANGELOG.md`의 #181 항목이 `PLAIN_WRAPPERS` 정규식과 어댑터
-  (`verificationCwd`)가 실제로 하는 일과 같은 말을 하게 하고, 큰따옴표 조각 안 `$@`의 위치를 테스트로 고정합니다. 분류기의
-  판독은 바꾸지 않습니다. 확인 문장: #181 분류기의 주석·계약 문서·CHANGELOG가 정규식의 실제 동작과 같은 말을 하고, 큰따옴표
-  조각 안 `$@`의 위치가 테스트로 고정돼 있어요.
+  #186 묶음 1: 전체 suite(`node --test .omp/extensions/harness/tests/*.test.mjs`)에서 실행마다 다른 테스트 하나가 실패하던
+  원인을 재서 적고, 그 테스트들이 호스트의 벽시계 보정, 부하, `TMPDIR` 경로 길이와 무관하게 같은 판정을 내게 합니다. 고치는
+  것은 테스트 파일뿐이고 게이트와 `index.ts`의 판정은 바꾸지 않습니다. 확인 문장: T1이 `TMPDIR` 경로 길이와 무관하게 통과하고,
+  T2~T4의 실패 원인이 실측으로 적혀 있으며, 전체 suite가 마지막 수정 뒤 연속 5회 `fail 0`이에요.
 constraints:
-  - "분류기의 판독을 바꾸지 않습니다(AC4): `backpressure-patterns.mjs`의 diff는 주석뿐이고 정규식·규칙과 기존 테스트의 판정은 그대로입니다. 같은 원인의 다른 꼴을 찾으면 닫지 않고 PR 본문에 적습니다."
-  - "U1을 닫지 않습니다. 계약 문서와 CHANGELOG의 비용 목록에 이름으로 적기만 합니다."
-  - "문구는 실측에 맞춥니다. 각 재현 줄을 `/usr/bin/bash`(인자를 기록하고 지정한 코드로 끝나는 `npm` 대역), #181 이전 `ca27360`과 base `da3ccb7`의 분류기, 어댑터 `verificationCwd`, 실제 `index.ts` 핸들러(`tests/helpers/harness-handlers.mjs`)로 다시 잽니다. 이슈의 \"실제\" 열과 실측이 다르면 실측을 따르고 차이를 PR 본문에 적습니다."
-  - "빠진 테스트(L5)는 코드가 이미 맞으므로 RED를 변이로 보입니다: 닫는 따옴표 바로 앞의 `$@`만 빼는 변이(`PLAIN_WRAPPERS`의 `\\$(?![({[@])`를 `\\$(?![({[]|@\")`로 바꾼 것)가 기존 테스트를 통과하고 새 테스트에 잡히는 것을 확인합니다."
-  - "계약 문서와 CHANGELOG의 한 줄 문단은 인용한 문구로 찾아 그 문구만 바꿉니다. HEAD에 리터럴 치환만 적용한 결과와 작업 파일이 바이트 단위로 같아야 합니다."
-  - "실측은 `/tmp`의 자기 임시 디렉터리에서 하고 끝나면 그 디렉터리만 지웁니다. `/tmp` 바로 아래의 다른 세션 파일, 이 워크트리와 메인 체크아웃의 `.omp/harness-state/`, 호스트 설정(`~/.omp`)을 바꾸지 않습니다. `sudo`는 실행하지 않습니다."
+  - "테스트 파일만 고칩니다(AC4): `.omp/extensions/harness/` 아래에서 `tests/` 밖의 diff는 없어야 합니다. 제품 코드(게이트, `index.ts`)를 고쳐야 통과하는 테스트가 있으면 고치지 않고 결정 요청으로 올립니다."
+  - "테스트가 지키는 성질을 그대로 지킵니다: skip, 삭제, 무조건 재시도, 근거 없는 임계 완화로 통과시키지 않습니다. 상한 값(5초, 2초)과 단언 문장은 그대로 두고, `test(` 수와 `assert.` 줄 수는 파일마다 base `9770d68`과 같아야 합니다."
+  - "고치기 전에 base `9770d68`에서 재현합니다. 이슈 표가 이름을 대지 않은 T3·T4는 재현으로 가립니다. 재현하지 못한 것은 추측으로 고치지 않고 시도한 조건과 횟수를 PR 본문에 적습니다."
+  - "이슈 표의 세 파일 밖의 테스트는, 같은 원인(벽시계 보정)으로 전체 suite 실행에서 실패가 관측된 것만 같은 방법으로 고칩니다(AC3이 전체 suite를 재기 때문입니다). 실패가 관측되지 않은 같은 꼴과 다른 원인의 실패는 고치지 않고 PR 본문에 적습니다."
+  - "게이트 테스트의 시계를 바꿀 때는 수정 전후의 테스트 파일이 같은 게이트 변이를 같은 테스트로 잡는지 대조합니다."
+  - "AC3의 연속 5회는 마지막 수정 뒤의 실행으로 세고, 실패한 실행을 빼지 않고 전부 PR 본문에 적습니다."
+  - "전체 suite는 `TMPDIR`을 `/tmp` 아래 자기 임시 디렉터리로 줘서 돌리고 끝나면 그 디렉터리만 지웁니다. `/tmp` 바로 아래의 다른 세션 파일(`hookmode-*`·`caller-*` 등), 메인 체크아웃, 호스트 설정(`~/.omp`), 호스트의 시계를 바꾸지 않습니다. `sudo`는 실행하지 않습니다."
   - "관측하지 못한 것은 추정으로 채우지 않고 \"재지 못함\"과 이유로 적습니다."
-  - "버전 범프·태그·머지·force-push는 하지 않습니다. 새 이슈를 만들지 않습니다."
+  - "버전 범프·태그·머지·force-push는 하지 않습니다. 새 이슈를 만들지 않습니다(열린 gh-loop 이슈가 이미 상한을 넘었습니다 — 범위 밖 관찰은 PR 본문에 적습니다)."
 acceptance_criteria:
   - id: AC1
-    title: "L1·L2·L3·L4·S1·S2의 문구가 이슈 표의 \"실제\" 열(실측과 다르면 실측)과 맞고, 계약 문서와 CHANGELOG의 대응 문장이 같은 내용을 말해요."
+    title: "T1(`parallel-verification-commit.test.mjs` \"AC1: a project-registered runner …\")이 `TMPDIR` 경로 길이와 무관하게 통과해요(긴 경로와 짧은 경로에서 한 번씩)."
   - id: AC2
-    title: "`\"$@x\"`·`\"x$@\"` 꼴을 고정하는 테스트가 있고, 변이 `\\$(?![({[]|@\")`가 그 테스트에 잡혀요."
+    title: "T2~T4의 실패 원인을 재서 적고, 부하와 시계 보정에서도 테스트 판정이 흔들리지 않아요. 어느 테스트인지 모르는 T3·T4는 먼저 재현해요."
   - id: AC3
-    title: "계약 문서와 CHANGELOG의 비용 목록에 따옴표 없는 비ASCII 대입 값(`A=한글 npm test`)이 이름으로 적혀 있어요."
+    title: "전체 suite를 연속 5회 돌려 `fail 0`이에요(마지막 수정 뒤의 실행으로 세고, 실패한 실행을 빼지 않아요)."
   - id: AC4
-    title: "분류기의 판독은 바뀌지 않아요(`backpressure-patterns.mjs`의 diff는 주석뿐이고, 기존 테스트의 판정은 그대로예요)."
+    title: "게이트 코드의 판정은 바뀌지 않아요(테스트 파일만 고쳐요. 테스트 수가 줄지 않아요)."
 out_of_scope:
-  - "U1을 닫는 것: 정규식의 `\\w`를 유니코드 글자·숫자로 넓혀 `A=한글 npm test`를 신뢰하게 하는 변경입니다(머지 결정의 선택지 C이고 사용자가 고르지 않았습니다)."
-  - "S3: 리포에 실린 파일이 아닙니다(r7 리뷰 보고서는 gitignore 대상입니다)."
-  - "PR #183 본문 \"범위 밖 관찰\"의 나머지 항목: 글자를 떼어 쓴 `exit`, `tsc --noEmit>out.log`의 종류 표지, 계약 문서의 문단이 한 줄인 것, splitter의 따옴표 판독 등입니다."
-  - "리뷰 r8의 노트 N1·N2: 문서화된 잔존과 직접 실행 경로의 과차단입니다."
-  - "L2·S1이 적는 예외(대입을 받지 않는 래퍼 뒤의 대입, `env` 뒤의 따옴표 없는 `$이름`·`$1`)를 닫는 것: 문구만 실측에 맞춥니다."
-  - "r8이 L5에 덧붙인, 과차단 방향으로 살아남는 변이(평범한 글자 목록에서 `.`·`%`·`+` 등을 빼는 변이, `$` 뒤를 영문자로 좁히는 변이)를 잡는 테스트: 이슈의 AC2는 `$@`의 위치만 요구합니다."
+  - "묶음 2(R1~R6)와 AC5: 사용자가 dispatch 때 #187로 분리했습니다. 분류기 `gates/backpressure-patterns.mjs`와 계약 문서의 분류기 문단은 건드리지 않습니다."
+  - "제품 코드 변경: 진행 중 검증 차단 사유가 줄을 80자에서 자르는 것(`index.ts`)과 계약 문서가 그 사유를 `<command>`로만 적는 것은 고치지 않고 PR 본문에 적습니다."
+  - "#182(테스트가 `TMPDIR`에 임시 디렉터리를 남기는 것)와 U1(따옴표 없는 비ASCII 대입 값의 과차단): 이슈의 비범위입니다."
+  - "같은 체크아웃에서 suite 둘을 동시에 돌릴 때 `gh-loop-issue.test.mjs`가 리포 루트의 고정 경로(`.tmp-ghloop-out-test`·`.tmp-ghloop-skip-test`)에서 부딪히는 것: 벽시계·부하·`TMPDIR` 길이가 아닌 다른 원인이고 순차 실행에서는 나지 않습니다. PR 본문에 적습니다."
+  - "suite 여러 개의 동시 부하에서 `omp-version-probe.test.mjs`가 드물게 실패하는 것: 원인을 찾지 못했으므로 고치지 않고 PR 본문에 적습니다."
+  - "`backpressure-patterns.test.mjs`의 같은 꼴 두 곳(벽시계 상한 1초, 벽시계 폴링 1.5초): 전체 suite 실행에서 실패를 보지 못했고 분류기 테스트 파일이라 건드리지 않습니다."
+  - "창의 끝(예: 1시간 창의 59분과 61분)을 재는 새 테스트: 수정 전 테스트에도 없던 범위입니다."
 assumptions:
-  - "기준 셸은 `/usr/bin/bash` 5.2.21이고 실측 환경은 이 호스트(WSL2), node v24.13.0, npm 11.6.2, 2026-12-30입니다."
-  - "\"main → 지금\"의 main은 #181 이전의 `ca27360`이고 지금은 base `da3ccb7`입니다(둘의 `.omp/extensions/harness`를 `/tmp`의 임시 디렉터리에 푼 사본으로 쟀습니다)."
-  - "`sudo`는 이 호스트에서 실행하지 않습니다(권한 조작입니다). `sudo`가 `VAR=value` 단어를 직접 받는다는 것은 sudo(8) 1.9.15p5 매뉴얼의 서술입니다."
-  - "S2의 분모(9,000)는 다시 잴 수 없습니다: 생성기(`fuzz7.mjs`)와 출력(`fuzz-r8c.txt`)은 #181 워커의 임시 디렉터리에 있었고 지워졌습니다. 근거는 리뷰 r8 보고서(`docs/reviews/review-2026-12-30-150028.md` — gitignore 대상이고 메인 체크아웃에 있습니다)의 S2 항목과 PR #183 본문입니다."
+  - "실측 환경은 이 호스트(WSL2 6.18.33.2, 16코어), node v24.13.0, 2026-12-30입니다. CI와 같은 node 22는 `npx node@22`로 받은 v22.24.0으로 바꾼 다섯 파일만 돌렸습니다."
+  - "벽시계 보정은 이 세션 동안(20ms 간격으로 `Date.now()`와 `performance.now()`를 대조) 한 번도 관측되지 않았습니다. 재현은 `Date`를 대체하는 preload(일정 간격으로 벽시계를 앞뒤로 옮기고 단조 시계는 그대로 둡니다)로 했고, 실제 보정의 근거는 같은 날 18:46~18:55 KST의 저널 기록입니다. #184의 실행 시각(17:30~18:13 KST)의 저널은 회전돼 남아 있지 않습니다."
+  - "`process.hrtime`은 같은 호스트의 프로세스 사이에서 같은 원점을 씁니다(Linux에서 부모·자식으로 쟀습니다. macOS와 Windows는 libuv 문서의 서술이고 실행하지 않았습니다)."
+  - "이슈 표의 세 파일 밖에서 같은 원인으로 고친 테스트 넷(`review-gate.test.mjs` 셋, `acceptance-gate.test.mjs` 하나)이 묶음 1의 범위라는 것은 AC3(전체 suite)에서 끌어낸 워커의 해석입니다. PR 본문과 결정 요청에 따로 적습니다."
 risks:
-  - "계약 문서와 CHANGELOG의 문단은 한 줄 34KB·14KB라 사람이 대조하기 어렵습니다. 고친 문장마다 재현 줄과 실측 값을 scope와 PR 본문에 적습니다."
-  - "`npx A=1 npm test`의 exit 1은 npm 11.6.2가 패키지 이름 오류(`EINVALIDTAGNAME`)로 끝낸 값이고, `nice`·`ionice`·외부 `time`의 127은 그 이름의 프로그램이 없을 때의 값입니다. 다른 npm 버전과 `A=1`이라는 프로그램이 있는 환경은 재지 않았습니다."
-  - "새 테스트는 기존 `#181:` 테스트 안에 더한 줄이므로 테스트 수는 그대로입니다. 판정이 바뀌는 기존 단언이 있으면 AC4 위반입니다."
+  - "Windows 네이티브와 macOS에서는 실행하지 못했습니다. `NODE_OPTIONS`의 `--import=data:…` preload는 node 22.24.0과 24.13.0에서만 확인했습니다."
+  - "실제 벽시계 보정 아래의 전체 suite는 재지 못했습니다(이 세션 동안 보정이 없었습니다). preload는 node 프로세스의 `Date`만 옮기므로 파일 mtime이나 git의 시각까지 함께 뛰는 실제 보정과 꼴이 다를 수 있습니다."
+  - "부하가 더 심하면(게이트 1회 실행이 2초를 넘거나 커밋이 5초를 넘는 수준) 상한 단언은 여전히 실패할 수 있습니다. suite 일곱 개 동시 실행에서 잰 최대는 0.71초와 0.85초입니다."
 references:
-  - path: https://github.com/rae-hugo-kim/pylon/issues/184
-    reason: "명세(관측 표 L1~L5·S1~S3, U1, 수용 기준 AC1~AC4, 비범위)와 dispatch 기록(issuecomment-8215006534)"
-  - path: https://github.com/rae-hugo-kim/pylon/pull/183
-    reason: "#181의 PR 본문 \"리뷰와 verifier\" 절 — r8의 low 8건과 U1·U2의 재현 값"
-  - path: .omp/extensions/harness/gates/backpressure-patterns.mjs
-    reason: "모듈 헤더의 `Plain:` 서술(L1·S1)과 `PLAIN_WRAPPERS` 위 주석(L2·S1). 주석만 고칩니다"
-  - path: .omp/extensions/harness/tests/backpressure-patterns.test.mjs
-    reason: "`#181: wrappers ahead of the verification word that are not plain text` 테스트에 `\"$@x\"`·`\"x$@\"` 줄을 더합니다(L5). 같은 테스트의 주석 두 곳의 `$name` 서술(S1)"
-  - path: .omp/rules/harness-harness_integration_contract.md
-    reason: "§3 \"What bash runs decides what is read\" 문단의 (iv), 실측, Cost 서술(L2·L3·L4·S1·S2·U1)"
+  - path: https://github.com/rae-hugo-kim/pylon/issues/186
+    reason: "명세(묶음 1의 관측 표 T1~T4, 수용 기준 AC1~AC4, 비범위)와 댓글 둘(dispatch 범위 결정 issuecomment-8218310995, dispatch 기록 issuecomment-8218311389)"
+  - path: https://github.com/rae-hugo-kim/pylon/pull/185
+    reason: "#184의 PR 본문 \"범위 밖 관찰\"과 \"검증\" 절 — T1~T4의 출처"
+  - path: .omp/extensions/harness/tests/parallel-verification-commit.test.mjs
+    reason: "T1 — `assertBlocked`가 차단 사유에서 진행 중 검증을 찾는 대조"
+  - path: .omp/extensions/harness/tests/hook-gates.test.mjs
+    reason: "T2·T3 — E4 세 건과 E5의 \"멈추지 않는다\" 상한을 재는 시계"
+  - path: .omp/extensions/harness/tests/harness-version-check.test.mjs
+    reason: "T4 — 게이트가 읽는 시계(캐시 창, 실패 백오프, 알림 창)와 `durationMs`"
+  - path: .omp/extensions/harness/tests/review-gate.test.mjs
+    reason: "CRITICAL-2 FIFO 세 건 — E4와 같은 꼴이고 같은 재현에서 실패했습니다"
+  - path: .omp/extensions/harness/tests/acceptance-gate.test.mjs
+    reason: "\"24h보다 오래된 flag\" — 같은 재현에서 실패했습니다(정시에 심은 mtime)"
   - path: CHANGELOG.md
-    reason: "`[Unreleased]`의 #181 항목 문구(L2·L3·L4·S1·U1)와 #184 항목"
+    reason: "`[Unreleased]`의 #186 항목"
 estimate:
   risk: medium
   files: 6
-  depth: low
+  depth: high
   model: anthropic/claude-fable-5-2
   effort: xhigh
