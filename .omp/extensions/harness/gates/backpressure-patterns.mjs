@@ -112,12 +112,13 @@
 //                            ends an assignment for the classifier may be part of its value
 //                            for bash, which then runs no test. The line above is an
 //                            assignment and nothing else, `CI=1\ npm test --silent` is the
-//                            `test` builtin. Plain: letters, digits, `_=./:@%+,~*?^#-`, a
-//                            `$name`, spaces, tabs, newlines, a closed '…' piece (all of it
-//                            is letters to bash) and a closed "…" piece that holds no
-//                            backslash, backtick, `$(` / `${` / `$[` or `$@`:
-//                            `NODE_ENV="test" npm test` and `A="$?" npm test` are, and
-//                            `A=$(pwd) npm test` is not.)
+//                            `test` builtin. Plain: ASCII letters, digits, `_=./:@%+,~*?^#-`,
+//                            a `$` before a letter, a digit or `_` (`$name`, `$1`), spaces,
+//                            tabs, newlines, a closed '…' piece (all of it is letters to
+//                            bash) and a closed "…" piece that holds no backslash, backtick,
+//                            `$(` / `${` / `$[` or `$@`: `NODE_ENV="test" npm test` and
+//                            `A="$?" npm test` are, and `A=$(pwd) npm test` and
+//                            `A=한글 npm test` (a letter that is not ASCII) are not.)
 //   `exit 0 && npm test`    (a segment ahead of it holds the letters `exit`, `return` or
 //                            `exec`: the shell may end there, or be replaced. Where the
 //                            letters stand is not looked at — a command, an argument, a
@@ -448,16 +449,20 @@ const unwrap = (seg) => peel(opened(seg));
 // peel ends an assignment at the first blank — of any kind, quoted or not — and bash ends it
 // where its own word ends. `MSG="run npm test -q"` is one assignment, `CI=1\ npm test -q` and
 // `CI=1<NBSP>npm test -q` are an assignment and the `test` builtin, `A=(x npm test -q)` is an
-// array. Plain: name characters and `=./:@%+,~*?^#-`, a `$name`, spaces, tabs and newlines, a
-// closed '…' piece — all of it is letters to bash, a backtick or a `$(` too — and a closed "…"
-// piece that holds no backslash, backtick, `$(` / `${` / `$[` or `$@`: any other `$` in it
-// (`"$?"`, `"$*"`, `"$#"`, `"$$"`, `"100$"`) stays inside the one word, and `"$@"` alone makes
-// several — `set -- x true && env A="$@" npm test` runs `true`. Such text ends in a blank that
-// is one to bash too, and what stands before it is assignments and wrappers to bash as well (a
-// blank inside closed quotes makes several of peel's assignments one of bash's:
-// `A='x B=y' npm test`) — but for an unquoted `$name` behind `env`, which bash splits into
-// words there: with `B='x true'`, `env A=$B npm test` runs `true` and reads as it did before
-// #181. Anything else is not worked out: the line is not passReliable.
+// array. Plain: name characters (`\w`: ASCII letters, digits, `_`) and `=./:@%+,~*?^#-`, a `$`
+// before a name character (`$name`, `$1`), spaces, tabs and newlines, a closed '…' piece — all
+// of it is letters to bash, a backtick or a `$(` too — and a closed "…" piece that holds no
+// backslash, backtick, `$(` / `${` / `$[` or `$@`: any other `$` in it (`"$?"`, `"$*"`, `"$#"`,
+// `"$$"`, `"100$"`) stays inside the one word, and `"$@"` alone makes several —
+// `set -- x true && env A="$@" npm test` runs `true`. Such text ends in a blank that is one to
+// bash too, and what stands before it is assignments and wrappers to bash as well (a blank
+// inside closed quotes makes several of peel's assignments one of bash's: `A='x B=y' npm test`)
+// — but for two shapes, which read as they did before #181. An assignment behind a wrapper that
+// takes none (`nice`, `ionice`, `npx`, a `time` that is not the reserved word) is the name of a
+// program to it: `nice A=1 npm test` and `env time A=1 npm test` run no test and end 127 where
+// no program has that name — not 0, so a FAIL is what such a line records. And bash splits an
+// unquoted `$name` or `$1` behind `env` into words: with `B='x true'`, `env A=$B npm test` runs
+// `true` and exits 0. Anything else is not worked out: the line is not passReliable.
 const PLAIN_WRAPPERS = /^(?:[\w=.\/:@%+,~*?^# \t\n-]|\$(?=\w)|'[^']*'|"(?:[^"\\`$]|\$(?![({[@]))*")*$/;
 
 // The readings: `flags` with `before181` unset is the reading of #181 (with `plain` set over the

@@ -621,11 +621,24 @@ test('#181: wrappers ahead of the verification word that are not plain text — 
     'A=`pwd` npm test',
     'A=a\\$b npm test',
     'A=$? npm test',
-    'A=a$ npm test',                          // outside quotes a `$` is plain only as a `$name`
+    'A=a$ npm test',                          // outside quotes a `$` is plain only before a name character
     'A={a,b} npm test',
     'A="$@" npm test',                        // an assignment here, but several words behind `env`:
     'env A="$@" npm test',                    // with `set -- x true` that one runs `true`
     'MSG="run npm test -q" && npm test',      // the first segment is the verification of the line, as it was
+  ]) failOnlyTest(cmd);
+  // `$@` makes several words wherever it stands in a double-quoted piece, not only as `"$@"`
+  // (#184; run through bash, 2026-12-30): after `set -- x tr`, `env A="$@ue" npm test` is
+  // `env A=x true npm test`, and after `set -- x true`, `env A="x$@" npm test` is
+  // `env A=xx true npm test` — both run `true` and exit 0.
+  for (const cmd of [
+    'env A="$@ue" npm test',
+    'set -- x tr && env A="$@ue" npm test',
+    'env A="x$@" npm test',
+    'set -- x true && env A="x$@" npm test',
+    'A="$@x" npm test',                       // an assignment and the test to bash, as `A="$@" npm test` is
+    'A="x$@" npm test',
+    'A="x$@y" npm test',
   ]) failOnlyTest(cmd);
   // ... nor is a script behind them, or an expansion inside the quotes that holds the blank (bash
   // finds no command of that name in the first three: 127; the fourth is an arithmetic error: 1).
@@ -635,9 +648,9 @@ test('#181: wrappers ahead of the verification word that are not plain text — 
     'A="`echo"a npm test -q"`"',
     'A="$["x npm test -q"]"',
   ]) failOnlyTest(cmd);
-  // Plain: name characters and `=./:@%+,~*?^#-`, a `$name`, a closed '…' piece (all of it is
-  // letters to bash), and a closed "…" piece that holds no backslash, backtick, `$(` / `${` /
-  // `$[` or `$@` — any other `$` in it stays inside the one word.
+  // Plain: name characters and `=./:@%+,~*?^#-`, a `$` before one (`$name`, `$1`), a closed '…'
+  // piece (all of it is letters to bash), and a closed "…" piece that holds no backslash,
+  // backtick, `$(` / `${` / `$[` or `$@` — any other `$` in it stays inside the one word.
   for (const cmd of [
     'CI=1 npm test',
     'CI=1 FORCE_COLOR=0 npm test',

@@ -1,106 +1,75 @@
-name: classifier-shortcircuit-redirect-181
+name: classifier-r8-wording-184
 status: done
 completed: 2026-12-30
-version: 8
-task_id: "20261226-050655-aca7"
-# gh-loop worker Stage 2에 따라 이슈 #181 본문(문제, 2026-12-24 실측, 닿는 곳, 제안 범위, AC1~AC5, "관련")과 사용자 결정
-# 댓글 여섯을 명세로 삼습니다. (1) "dispatch 전 사용자 결정 — 수용 기준, 리다이렉션 범위, \"관련\" 절"(2026-12-25,
-# issuecomment-8059892056, session-decision:pre-dispatch-181): 본문의 AC1~AC5가 이 작업의 AC이고, AC2는 붙여 쓴 리다이렉션
-# 전부(`>`, `>>`, `2>`, `&>`, `<`)로 넓어졌으며, 본문 "관련" 절의 세 항목은 비범위이고, 확인 문장을 정했습니다. (2) "세션에서
-# 직접 결정함"(2026-12-26, issuecomment-8074748499, session-decision:1798185298-17301 — 워커의 결정 요청
-# issuecomment-8060323478에 대한 답): `X || 검증` 꼴은 A(검증 바로 앞 연산자가 `||`이면 불신), 그래서 `false || npm test`는
-# AC3에서 빠져 불신으로 고정되고, `exec`도 `exit`와 함께 막으며, 결정 요청의 "선택과 무관하게" 1~3번은 적은 대로 진행합니다.
-# (3) "세션에서 직접 결정함"(2026-12-28, issuecomment-8139069044, session-decision:1798247592-31952 — 리뷰 네 라운드가
-# 수렴하지 않아 워커가 남긴 결정 요청 issuecomment-8081025553에 대한 답): 다(넓게, 예외 없이) — 검증 앞 세그먼트의 글자에
-# `exit`·`return`·`exec`가 있으면 인자든 따옴표 안이든 불신이고, 세그먼트 전체가 무해한 꼴(`exit <0이 아닌 수>`, `||` 바로
-# 뒤의 인자 없는 `exit`, 리다이렉션만 붙은 `exec`)일 때만 뺍니다. 살려 달라고 지정한 과차단은 없고, 다에 딸린 두 단순화
-# (`||`와 검증 사이에 `(`가 있으면 불신, `bash -c`는 단순하게 따옴표로 싸인 스크립트만 읽기)도 받아들였습니다. (2)의 A와
-# `exec`, 1~3번은 그대로이고 1번의 `exit`·`return` 문구만 이 결정으로 대체됩니다. (4) "세션에서 직접 결정함"(2026-12-28,
-# issuecomment-8144984142, session-decision:1798439320-29756 — 리뷰 r5의 medium 2건에 대해 워커가 남긴 결정 요청
-# issuecomment-8141556266에 대한 답): 1번 — 명령의 글자에 연산자 글자(`|`, `&`, `;`, `<`, `>`) 바로 뒤의 줄 이음(`\⏎`)이
-# 있으면 불신이고(`echo a |\⏎ cat && npm test`의 과차단을 받아들임), low 2건(`exec 3&>f`, `<(`가 붙은 스크립트 단어)의
-# 정규식과 주석·문서 서술도 고칩니다. 앞선 결정(A, `exec`도 막기, 다)은 그대로입니다.
-# (5) "세션에서 직접 결정함"(2026-12-29, issuecomment-8176690868, session-decision:1798456487-4152 — 리뷰 r6의 medium 2건과 low에
-# 대해 워커가 남긴 결정 요청 issuecomment-8148767533에 대한 답): Question 1은 2번 — C1(큰따옴표 스크립트의 `$@`)만 닫고
-# C2(복합 명령 바로 뒤에서 같은 줄에 닫히는 그룹·`if`·`case`)는 잔존으로 문서화합니다. Question 2는 가 — 공백 뒤가 아닌 줄 이음은
-# 전부 불신이고 앞선 1번 규칙은 여기에 포함됩니다. r7의 차단 기준은 (a) 불변식 위반 (b) 실제 세션 경로에 닿고 글자 규칙으로 닫을 수
-# 있는 fail-open (c) 이번 변경이 새로 만든 오독으로 한정하고, main에도 있고 직접 실행 경로에서만 닿는 꼴은 노트로 받아 잔존에
-# 적습니다. C4(`hash -p /bin/true npm && npm test`)는 잔존 문구만 더하고, 워커가 r6 전에 정한 파이프 규칙은 그대로 둡니다.
-# (6) "세션에서 직접 결정함"(2026-12-30, issuecomment-8210008381, session-decision:1798538113-15532 — 리뷰 r7의 medium 1건과 low에
-# 대해 워커가 남긴 결정 요청 issuecomment-8181642071에 대한 답): Question 1은 1번 — 워커가 r7 전에 더한 대입 규칙을 두고 정규식을
-# 문서에 맞춥니다(큰따옴표 안의 `$?`·`$*`·`$#`·`$$`를 받고 `$@`만 뺌). 대입 규칙 자체와 그 비용도 이 결정으로 받아들였습니다.
-# Question 2는 나 — 글자를 떼어 쓴 `exit`(a), 검증 도구의 인자·환경(b), 같은 줄의 `PATH=…`(c)는 셋 다 문서화만 하고 a는 비범위로
-# 둡니다. low 7건의 문구를 함께 고치고, r8의 차단 기준은 r7과 같습니다.
-# 여섯 댓글의 "코디네이터가 덧붙이는 참고"는 요구 사항이 아닙니다. 이슈 본문과 여섯 댓글이 사용자 승인 명세이므로 처음부터
-# approved로 씁니다. 직전 완료 seed(classifier-comment-heredoc-176)는 git 이력에 보존합니다.
+version: 1
+task_id: "20261230-174403-9cb6"
+# gh-loop worker Stage 2에 따라 이슈 #184 본문(출처, 관측 표 L1~L5·S1~S3, U1, "재지 않은 것", 수용 기준 AC1~AC4, 비범위)과
+# dispatch 기록(2026-12-30, issuecomment-8215006534 — `omp-dispatch/v1` 튜플: risk medium, files 6, depth low, AC 4)을 명세로
+# 삼습니다. 코디네이터가 워커 프롬프트로 전한 경계 넷도 명세에 포함합니다. (1) 분류기의 판독을 바꾸지 않습니다(AC4 —
+# `backpressure-patterns.mjs`는 주석만 고칩니다). (2) U1을 닫는 것(정규식의 `\w`를 유니코드 글자·숫자로 넓히기)은 비범위입니다 —
+# 사용자가 2026-12-30 머지 결정에서 선택지 C를 고르지 않았습니다. (3) 이슈의 재현 값은 #181 워커와 리뷰 r8의 보고를 옮긴
+# 것이므로 고치기 전에 `/usr/bin/bash`와 분류기로 다시 재고, 이슈의 "실제" 열과 실측이 다르면 실측을 따르며 그 차이를 PR 본문에
+# 적습니다. (4) 계약 문서와 CHANGELOG의 문단은 한 줄이므로 행 번호가 아니라 인용한 문구로 찾습니다. 이슈는 사용자가 #181 머지
+# 결정에서 고른 후속 이슈이고("ㅇㅇ A, 후속 이슈로 진행해줘.", 2026-12-30) 수용 기준은 dispatch 튜플(AC 4)로 확정됐으므로
+# 처음부터 approved로 씁니다. 직전 완료 seed(classifier-shortcircuit-redirect-181)는 git 이력에 보존합니다.
 goal: >
-  #181: `classifyVerification`(`.omp/extensions/harness/gates/backpressure-patterns.mjs`)에 #176이 다루지 않은 오독 세 가지가
-  남아 있습니다. 단락 평가(`true || npm test`, `exit 0 && npm test`)와 `bash -c`의 둘째 인자(`bash -c "true" "x; npm test"`)는
-  bash가 테스트를 실행하지 않는데 `test`, `passReliable=true`로 읽혀, 그 줄이 exit 0이면 `backpressure-tracker`가 `PASS`를
-  적어 직전의 `FAIL`을 지웁니다. 붙여 쓴 리다이렉션(`npm test>out.log`)은 테스트를 실행하는데 검증으로 읽히지 않아 실패가
-  기록되지 않습니다. 분류기가 검증 없이도 성공할 수 있는 줄을 `PASS`의 근거로 쓰지 않고, `bash -c`는 첫 단어만 스크립트로
-  읽고(단순하게 따옴표로 싸인 것만), 검증 단어에 붙은 리다이렉션에서 단어를 끝내게 합니다. 확인 문장: 단락 평가나 `bash -c`의 둘째 인자 때문에 실행되지
-  않은 검증은 `PASS`로 기록되지 않고, 리다이렉션을 붙여 쓴 검증의 실패는 `FAIL`로 기록돼요.
+  #184: #181(PR #183)의 리뷰 r8이 남긴 low 지적 가운데 리포에 실린 글 여섯(L1·L2·L3·L4·S1·S2)과 빠진 테스트 하나(L5)를
+  고치고, 따옴표 없는 비ASCII 대입 값의 과차단(U1)을 비용 목록에 이름으로 적습니다. 분류기 주석
+  (`.omp/extensions/harness/gates/backpressure-patterns.mjs`), 통합 계약 문서(`.omp/rules/harness-harness_integration_contract.md`
+  §3 "What bash runs decides what is read" 문단), `CHANGELOG.md`의 #181 항목이 `PLAIN_WRAPPERS` 정규식과 어댑터
+  (`verificationCwd`)가 실제로 하는 일과 같은 말을 하게 하고, 큰따옴표 조각 안 `$@`의 위치를 테스트로 고정합니다. 분류기의
+  판독은 바꾸지 않습니다. 확인 문장: #181 분류기의 주석·계약 문서·CHANGELOG가 정규식의 실제 동작과 같은 말을 하고, 큰따옴표
+  조각 안 `$@`의 위치가 테스트로 고정돼 있어요.
 constraints:
-  - "코드 로직 변경이므로 RED→GREEN→TIDY를 따릅니다."
-  - "#176의 원칙을 지킵니다: 변경 전에 `passReliable`이 아니던 명령은 변경 뒤에도 아닙니다. 이번에 새로 읽는 줄(붙여 쓴 리다이렉션, 스크립트 뒤에 단어나 리다이렉션이 붙은 `bash -c`)은 실패만 `FAIL`로 기록하고 성공은 `PASS`로 쓰지 않습니다. 이 원칙은 구성으로 지킵니다(리뷰 r1·r2 반영): 모든 명령을 #181 이전과 똑같은 방식으로 먼저 읽고 #181의 판독은 그 위에 얹습니다. 전에 검증으로 읽히던 명령은 지금도 검증이고(읽던 `FAIL`을 잃지 않습니다 — `bash -c 'exec \"$@\"' x npm test`처럼 스크립트가 인자를 실행하는 줄 포함), 전에 `passReliable`이던 명령만 `passReliable`일 수 있습니다. 새로 읽는 세그먼트는 실패 기록에만 쓰며 줄의 `PASS`는 전에도 읽히던 세그먼트에서만 나옵니다(전에 신뢰하던 `npm run lint>lint.log && npm test`의 `PASS`를 빼지 않습니다). 그래서 `bash -c \"true\" \"x; npm test\"`는 전처럼 검증으로 보이되 `PASS`의 근거가 되지 않습니다(AC1의 문구 그대로)."
-  - "`X || 검증` 꼴은 사용자 결정 A를 따릅니다: 검증(이 든 파이프라인) 바로 앞 연산자가 `||`이면 불신이고, 더 왼쪽의 `||`(`cd sub || exit 1; npm test`)는 판독을 바꾸지 않습니다. 파이프라인이 어디서 시작하는지는 따라가서 가리지 않습니다(워커가 r6 준비 중에 찾아 A의 규칙 안에서 메운 틈 — `true || { echo a; } | npm test`, `true || [[ -n a && -n b ]] | npm test`, `true || echo x <&0 | npm test`처럼 파이프라인 앞쪽 명령 안의 `;`·`&&`·`&`를 분할이 연산자로 읽어 신뢰로 읽히던 줄): 검증 바로 앞이 `|`(또는 `|&`)이면 그 앞 어디든 `||`가 있을 때 불신입니다. 그래서 `cd sub || exit 1; echo y | npm test`도 불신입니다(과차단). `||`가 검증을 감싼 그룹을 건너뛰는 줄(`true || (true && npm test && true)`)은 괄호를 따라가서 가리지 않습니다(사용자 결정 2026-12-28): 첫 `||`와 검증 사이의 세그먼트에 `(`가 하나라도 있으면 불신입니다. 그래서 `cd sub || (echo no; exit 1); npm test`와 `true || echo \"(\" && npm test`도 불신입니다(과차단)."
-  - "줄 이음은 사용자 결정 1번(2026-12-28)과 가(2026-12-29)를 따릅니다: 명령의 글자에 공백·탭 뒤가 아닌 줄 이음(`\\⏎`)이 있으면 불신입니다. bash는 줄 이음을 지운 뒤 단어와 연산자를 읽고 분할과 표는 지우지 않고 읽어서, 줄 이음 앞뒤의 글자가 bash에게는 한 토큰인데 여기서는 둘입니다: `|\\⏎|`(`||`), `|\\⏎&`(`|&`), `&\\⏎>`(`&>`), `ex\\⏎it`(`exit`), 그리고 대입 `CI=1npm`과 내장 `test`가 되는 `CI=1\\⏎npm test --silent`(리뷰 r6 — 실제 핸들러 경로에서도 `FAIL`→`PASS`였습니다). 무엇이 이어지는지·따옴표 안인지는 가리지 않습니다(`echo a |\\⏎ cat && npm test`, `npm test &&\\⏎ echo ok`, 단어 바로 뒤에서 꺾은 `echo a\\⏎ && npm test` 과차단). 공백·탭 뒤나 줄 맨 앞의 줄 이음은 아무것도 잇지 않으므로 해당하지 않고, 백슬래시가 짝수 개인 `\\\\⏎`는 줄 이음이 아니므로 세지 않습니다."
-  - "`exit`·`return`·`exec`는 사용자 결정 다(2026-12-28)를 따릅니다: 검증 앞 세그먼트의 글자에 셋 중 하나가 있으면 — 명령이든 인자든 따옴표 안이든 주석이든 — 불신입니다. 셸을 읽지 않습니다(따옴표 스캐너와 단어 상태 기계를 지웁니다). 글자는 이름 글자(영문자·밑줄, 뒤쪽은 숫자도)가 붙지 않은 자리에서 셉니다(`exit_code=0`, `executor`는 아님, `$1exit`는 셈). 글자 사이에 줄 이음이 있는 `ex\\⏎it`은 줄 이음 규칙에 걸립니다. 세그먼트 전체(공백·탭 제외)가 다음 셋 중 하나일 때만 뺍니다: 0이 아닌(256의 배수가 아닌) 리터럴 상태가 붙은 `exit N`·`return N`, `||` 바로 뒤의 인자 없는 `exit`·`return`, 평범한 글자로 적힌 리다이렉션만 붙은 `exec`(중괄호 fd는 이름이어야 합니다 — `exec {0}>f`는 `{0}`이라는 프로그램을 찾으므로 여기에 들지 않습니다, 리뷰 r6). 앞에 `{`, `then`, `else`, `do`가 있는 꼴(`cd sub || { echo no; exit 1; }; npm test`, `if …; then exit 1; fi; npm test`)도 같습니다. 세 규칙(`||`, 글자, 검증 앞에서 벗겨 내는 글자)은 #176이 주석·heredoc 본문을 떨어낸 판독과 떨어내지 않은 판독 양쪽에 적용합니다(떨어낸 글이 `PASS`를 만들지 못하게 한다는 #176의 원칙)."
-  - "`bash -c`의 스크립트는 `-c` 뒤 첫 단어이고, 그 단어가 단순하게 따옴표로 싸인 한 조각일 때만 읽습니다(사용자 결정 2026-12-28): 작은따옴표 조각이거나, 백슬래시·백틱·`$(`·`${`·`$[`·`$@`가 없는 큰따옴표 조각입니다(`$@`는 큰따옴표 안에서 여러 단어로 쪼개집니다 — `set -- a b && bash -c \"true $@ && npm test\"`는 테스트 없이 exit 0, 리뷰 r6 C1, 사용자 결정 2026-12-29). 그 밖의 단어에서는 스크립트를 읽지 않으므로, 전에 검증이던 줄은 검증으로 남되 `PASS`의 근거가 되지 않습니다(`bash -c \"echo \\\"go\\\" && npm test\"` 과차단)."
-  - "검증 단어 앞에서 벗겨 내는 것(대입, `env`, `time`, `sudo`, `nice`, `ionice`, `npx`)이 평범한 글자가 아니면 불신입니다. 워커가 r7 준비 중에 찾아 더한 규칙입니다 — 사용자가 2026-12-29에 정한 차단 기준 (b) \"실제 세션 경로에 닿고 글자 규칙으로 닫을 수 있는 fail-open\"에 해당하고, 사용자가 2026-12-30 결정(1번)으로 규칙과 그 비용을 받아들였습니다. 분류기는 대입을 첫 공백에서 끝내고 bash는 자기 단어가 끝나는 곳에서 끝내서, `MSG=\"run npm test -q\" true`(`true`), `CI=1\\ npm test --silent`·`CI=1<NBSP>npm test --silent`(대입과 내장 `test`)가 테스트 없이 exit 0인데 실제 핸들러 경로에서 `FAIL`→`PASS`였습니다. 평범한 글자는 이름 글자와 `=./:@%+,~*?^#-`, `$이름`, 공백·탭·개행, 닫힌 작은따옴표 조각(그 안은 백틱·`$(`까지 전부 글자입니다), 닫혀 있고 백슬래시·백틱·`$(`·`${`·`$[`·`$@`가 없는 큰따옴표 조각입니다. 큰따옴표 안의 다른 `$`(`A=\"$?\" npm test`, `\"$*\"`, `\"$#\"`, `\"$$\"`)는 한 단어 안에 머물므로 전과 같이 신뢰하고, 여러 단어가 되는 `\"$@\"`만 뺍니다(`set -- x true && env A=\"$@\" npm test`는 `true`를 실행합니다 — 리뷰 r7 C1, 사용자 결정 2026-12-30). 그 밖은 가리지 않고 불신으로 둡니다(`A=$(pwd) npm test`, `A=a\\$b npm test`, `A=a$ npm test`, `A=\"$@\" npm test` 과차단). 예외로 남는 것: `env` 뒤의 따옴표 없는 `$이름`은 bash가 단어로 쪼개므로 `env A=$B npm test`는 전처럼 신뢰로 읽힙니다(리뷰 r7 low, 직접 실행 경로만)."
-  - "프로세스 치환(`<(`, `>(`)은 리다이렉션이 아니라 단어의 일부이므로 `npm test<(true)`는 검증으로 읽지 않습니다(bash는 `npm test/dev/fd/63`을 실행합니다 — 리뷰 r6 low)."
-  - "비범위는 고치지 않습니다. 범위 밖에서 찾은 것은 PR 본문 \"범위 밖 관찰\"에 적고 새 이슈를 만들지 않습니다(열린 gh-loop 이슈가 상한을 넘었습니다. `/tmp` 누수는 #182를 참조합니다)."
-  - "실측은 `/tmp`의 임시 디렉터리에서 하고 끝나면 지웁니다. 이 워크트리와 메인 체크아웃의 `.omp/harness-state/`와 호스트 설정(`~/.omp`)을 실측으로 바꾸지 않습니다. 환경 변수는 서브셸이나 명령 접두로만 바꿉니다."
-  - "하네스 가드가 막으면 돌아가지 않고 결정 요청으로 묻습니다."
+  - "분류기의 판독을 바꾸지 않습니다(AC4): `backpressure-patterns.mjs`의 diff는 주석뿐이고 정규식·규칙과 기존 테스트의 판정은 그대로입니다. 같은 원인의 다른 꼴을 찾으면 닫지 않고 PR 본문에 적습니다."
+  - "U1을 닫지 않습니다. 계약 문서와 CHANGELOG의 비용 목록에 이름으로 적기만 합니다."
+  - "문구는 실측에 맞춥니다. 각 재현 줄을 `/usr/bin/bash`(인자를 기록하고 지정한 코드로 끝나는 `npm` 대역), #181 이전 `ca27360`과 base `da3ccb7`의 분류기, 어댑터 `verificationCwd`, 실제 `index.ts` 핸들러(`tests/helpers/harness-handlers.mjs`)로 다시 잽니다. 이슈의 \"실제\" 열과 실측이 다르면 실측을 따르고 차이를 PR 본문에 적습니다."
+  - "빠진 테스트(L5)는 코드가 이미 맞으므로 RED를 변이로 보입니다: 닫는 따옴표 바로 앞의 `$@`만 빼는 변이(`PLAIN_WRAPPERS`의 `\\$(?![({[@])`를 `\\$(?![({[]|@\")`로 바꾼 것)가 기존 테스트를 통과하고 새 테스트에 잡히는 것을 확인합니다."
+  - "계약 문서와 CHANGELOG의 한 줄 문단은 인용한 문구로 찾아 그 문구만 바꿉니다. HEAD에 리터럴 치환만 적용한 결과와 작업 파일이 바이트 단위로 같아야 합니다."
+  - "실측은 `/tmp`의 자기 임시 디렉터리에서 하고 끝나면 그 디렉터리만 지웁니다. `/tmp` 바로 아래의 다른 세션 파일, 이 워크트리와 메인 체크아웃의 `.omp/harness-state/`, 호스트 설정(`~/.omp`)을 바꾸지 않습니다. `sudo`는 실행하지 않습니다."
   - "관측하지 못한 것은 추정으로 채우지 않고 \"재지 못함\"과 이유로 적습니다."
-  - "버전 범프·태그·머지·force-push는 하지 않습니다."
+  - "버전 범프·태그·머지·force-push는 하지 않습니다. 새 이슈를 만들지 않습니다."
 acceptance_criteria:
   - id: AC1
-    title: "`true || npm test`, `exit 0 && npm test`, `bash -c \"true\" \"x; npm test\"`가 `PASS`의 근거가 되지 않아요(RED→GREEN 테스트, 트래커까지 `FAIL`이 남는 것 확인). 사용자 결정(2026-12-26)으로 `exec true; npm test`처럼 검증 앞의 `exec`가 셸을 바꾸는 꼴도 여기에 들어가요."
+    title: "L1·L2·L3·L4·S1·S2의 문구가 이슈 표의 \"실제\" 열(실측과 다르면 실측)과 맞고, 계약 문서와 CHANGELOG의 대응 문장이 같은 내용을 말해요."
   - id: AC2
-    title: "`npm test>out.log`, `npm test>/dev/null`의 실패가 `FAIL`로 기록돼요(RED→GREEN 테스트). 사용자 결정(2026-12-25)으로 붙여 쓴 리다이렉션 전부(`>`, `>>`, `2>`, `&>`, `<`)가 대상이에요."
+    title: "`\"$@x\"`·`\"x$@\"` 꼴을 고정하는 테스트가 있고, 변이 `\\$(?![({[]|@\")`가 그 테스트에 잡혀요."
   - id: AC3
-    title: "이슈 표에서 \"맞음\"인 형태 `npm test > out.log`, `npm test 2>&1`, `true && npm test`는 지금과 같이 분류돼요(테스트로 고정). 넷째 형태 `false || npm test`는 사용자 결정 A(2026-12-26)로 여기서 빠져 불신(`passReliable=false`)으로 테스트에 고정돼요."
+    title: "계약 문서와 CHANGELOG의 비용 목록에 따옴표 없는 비ASCII 대입 값(`A=한글 npm test`)이 이름으로 적혀 있어요."
   - id: AC4
-    title: "새 `passReliable`이 생기지 않아요(main 대비 차등 대조)."
-  - id: AC5
-    title: "하네스 suite와 `node scripts/docs-drift`가 통과해요."
+    title: "분류기의 판독은 바뀌지 않아요(`backpressure-patterns.mjs`의 diff는 주석뿐이고, 기존 테스트의 판정은 그대로예요)."
 out_of_scope:
-  - "이슈 본문 \"관련\" 절의 세 항목: `false && npm test`의 과차단, 개행 뒤 판독(`npm test⏎true`), `\"ba\\sh\" <<EOF`를 bash로 읽는 과독."
-  - "결정 요청 4번의 나머지 관찰: `(cd sub && npm test)`, `{ npm test; }`, `bash -ec \"npm test\"`의 실패가 기록되지 않는 것과 글자가 붙어 있지 않게 쓴 철자(`e\\xit 0`, `ex''it 0`, `$(printf ex)it 0`, 변수·소스한 파일). (`\"exit\" 0`, `trap 'exit 0' EXIT`처럼 글자가 그대로 보이는 따옴표 꼴은 결정 다로 함께 닫힙니다.)"
-  - "어댑터(`verificationCwd`)가 `||`·`;`·`bash -c`·`exec`·입력 리다이렉션이 든 줄에 cwd를 주지 않아 그 줄의 결과가 기록되지 않는 기존 경계."
-  - "사용자 결정(2026-12-29)으로 닫지 않고 잔존으로 문서화하는 것: 복합 명령(`)`·`]]`·`))`) 바로 뒤에서 같은 줄에 닫히는 그룹·`if`·`case`·함수 본문(`true || { true && npm test && [[ -n a ]] }` — 리뷰 r6 C2), 같은 줄에서 검증의 명령 단어를 바꾸거나 셸 옵션으로 실행을 막는 줄(`hash -p /bin/true npm && npm test`, `set -n && npm test` — 글자 규칙으로 가릴 수 없습니다)."
-  - "사용자 결정(2026-12-30, 나)으로 닫지 않고 잔존으로 문서화하는 것(셋 다 실제 세션 경로에 닿습니다): 따옴표·백슬래시로 글자를 떼어 쓴 `exit`(`ex''it 0 && npm test`, `e\\xit 0 && npm test`, `history -s \"e\"xit 0 && fc -s e && npm test` — 이슈의 비범위 그대로), 검증 도구의 인자·환경(`make -n`, `MAKEFLAGS=n make`, `node --test --test-name-pattern=zzz`, `npm_config_script_shell=/bin/true npm test`), 같은 줄의 `PATH=…`(`PATH=fake npm test`)."
+  - "U1을 닫는 것: 정규식의 `\\w`를 유니코드 글자·숫자로 넓혀 `A=한글 npm test`를 신뢰하게 하는 변경입니다(머지 결정의 선택지 C이고 사용자가 고르지 않았습니다)."
+  - "S3: 리포에 실린 파일이 아닙니다(r7 리뷰 보고서는 gitignore 대상입니다)."
+  - "PR #183 본문 \"범위 밖 관찰\"의 나머지 항목: 글자를 떼어 쓴 `exit`, `tsc --noEmit>out.log`의 종류 표지, 계약 문서의 문단이 한 줄인 것, splitter의 따옴표 판독 등입니다."
+  - "리뷰 r8의 노트 N1·N2: 문서화된 잔존과 직접 실행 경로의 과차단입니다."
+  - "L2·S1이 적는 예외(대입을 받지 않는 래퍼 뒤의 대입, `env` 뒤의 따옴표 없는 `$이름`·`$1`)를 닫는 것: 문구만 실측에 맞춥니다."
+  - "r8이 L5에 덧붙인, 과차단 방향으로 살아남는 변이(평범한 글자 목록에서 `.`·`%`·`+` 등을 빼는 변이, `$` 뒤를 영문자로 좁히는 변이)를 잡는 테스트: 이슈의 AC2는 `$@`의 위치만 요구합니다."
 assumptions:
-  - "기준 셸은 bash이고 `sh -c`는 이 호스트에서 dash입니다(실측 bash 5.2.21 — `/usr/bin/bash`, dash 0.5.12). `&&`와 `||`는 우선순위가 같고 왼쪽부터 묶이므로, 검증이 건너뛰어지면서 줄이 exit 0이 되는 것은 검증의 파이프라인 바로 앞 연산자가 `||`일 때뿐입니다."
-  - "분류기는 앞 명령의 결과를 모르므로 줄의 모양으로 정합니다. 그래서 `false || npm test`처럼 테스트가 실제로 도는 줄도 불신이 되고(과차단), 실패는 그대로 `FAIL`로 기록됩니다."
-  - "`return`은 bash에서 함수 밖이면 오류를 내고 다음 명령으로 가지만 dash는 조용히 끝나므로, 셸을 모르는 분류기는 `exit`와 같이 다룹니다."
-  - "`exit`·`return`·`exec`가 명령 자리에 있는지, 따옴표가 어디서 끝나는지를 가리려면 셸 파서가 있어야 합니다. 리뷰 r1~r4가 자리 목록(예약어, 대입, 리다이렉션, `case` 갈래 표지, 줄 이음, 확장)과 따옴표 판독(따옴표 속 `)`, NBSP, `A=1> /dev/null`, `history -s`+`fc -s`)의 틈을 라운드마다 찾았으므로, 글자가 있으면 불신으로 두고 세그먼트 전체가 무해한 세 꼴일 때만 뺍니다. 세 꼴은 어디서 실행되든 셸을 0으로 끝낼 수 없습니다: 0이 아닌 리터럴 상태는 도달하면 줄을 실패시키고, `||` 바로 뒤의 인자 없는 `exit`는 실패한 명령의 상태를 쓰며, 리다이렉션만 붙은 `exec`는 셸을 바꾸지 않습니다."
-  - "실측 환경은 이 호스트(WSL2), bash 5.2.21, dash 0.5.12, node v24.13.0, 2026-12-25·26·28·29·30입니다. 변경 전 대조는 main `ca27360`의 `.omp/extensions/harness`를 `/tmp`에 푼 사본이고, 게이트 스크립트 직접 실행과 실제 `index.ts` 핸들러(`tests/helpers/harness-handlers.mjs`)에 `tool_result`를 준 두 경로로 쟀습니다. 중첩 omp 세션은 돌리지 않았습니다."
+  - "기준 셸은 `/usr/bin/bash` 5.2.21이고 실측 환경은 이 호스트(WSL2), node v24.13.0, npm 11.6.2, 2026-12-30입니다."
+  - "\"main → 지금\"의 main은 #181 이전의 `ca27360`이고 지금은 base `da3ccb7`입니다(둘의 `.omp/extensions/harness`를 `/tmp`의 임시 디렉터리에 푼 사본으로 쟀습니다)."
+  - "`sudo`는 이 호스트에서 실행하지 않습니다(권한 조작입니다). `sudo`가 `VAR=value` 단어를 직접 받는다는 것은 sudo(8) 1.9.15p5 매뉴얼의 서술입니다."
+  - "S2의 분모(9,000)는 다시 잴 수 없습니다: 생성기(`fuzz7.mjs`)와 출력(`fuzz-r8c.txt`)은 #181 워커의 임시 디렉터리에 있었고 지워졌습니다. 근거는 리뷰 r8 보고서(`docs/reviews/review-2026-12-30-150028.md` — gitignore 대상이고 메인 체크아웃에 있습니다)의 S2 항목과 PR #183 본문입니다."
 risks:
-  - "분류기는 `backpressure-tracker`·`backpressure-failure-tracker`·`breadcrumb-tracker`·`index.ts`의 진행 중 검증 차단(#172)이 함께 씁니다. `passReliable`은 `backpressure-tracker`만 읽고, 나머지 셋은 `isVerification`·`type`을 읽으므로 (1)·(2)의 판독 변화가 넷에 함께 닿습니다."
-  - "과차단이 생깁니다(사용자가 결정 다·1번·가로 받아들인 비용이고, 대입 규칙의 비용은 2026-12-30 결정으로 받아들였습니다): 검증 앞에 세 글자가 인자·문자열·주석으로 나오는 흔한 줄(`docker exec c ls && npm test`, `kubectl exec pod -- ls; npm test`, `grep -rn \"return null\" src; npm test`, `find . -name '*.tmp' -exec rm {} + && npm test`, `echo \"exit code\" && npm test`, `git diff --exit-code && npm test`), `false || npm test`, `||`와 검증 사이에 `(`가 있는 줄(`cd sub || (echo no; exit 1); npm test`), `||`가 앞에서 끝났는데 검증이 파이프의 뒤쪽 명령인 줄(`cd sub || exit 1; echo y | npm test`), 공백·탭 뒤가 아닌 자리에서 줄을 꺾은 줄(`echo a |\\⏎ cat && npm test`, `npm test &&\\⏎ echo ok`, `echo a\\⏎ && npm test`), 검증 앞의 대입에 치환·중괄호 확장·백슬래시·`$이름`이 아닌 `$`·`\"$@\"`가 든 줄(`A=$(pwd) npm test`, `A=a\\$b npm test`, `A=a$ npm test`, `A=\"$@\" npm test`), 타지 않은 가드(`[ -d sub ] || { echo skip; exit 0; }; npm test`), bash의 `return`, 서브셸·치환·파이프라인 안의 `exit`(`(exit 0); npm test`), 세 꼴에서 벗어난 `exit`·`exec`(`exit 01`, `exec >\"$LOG\"`, `exec 3<&-`), 단순한 한 조각이 아닌 `bash -c` 스크립트(`bash -c \"echo \\\"go\\\" && npm test\"`)는 실제로 통과해도 `PASS`가 기록되지 않습니다. 맨몸 검증을 다시 돌리면 풀립니다."
-  - "글자가 붙어 있지 않은 철자(`e\\xit 0`, `ex''it 0`, `$(printf ex)it 0`, `$CMD`), 소스한 파일, 치환 안의 검증(`echo $(true && npm test)`), 셸 옵션(`set -n && npm test`), 부정 파이프라인(`! true | npm test`), splitter의 따옴표 판독(`$'\\''`, 큰따옴표 안 치환의 중첩 따옴표, `${…}` — bash가 검증 자체나 `||`·`(`·세 글자를 문자열로 읽는 줄), 백틱 치환 안의 검증, 복합 명령(`)`·`]]`·`))`) 바로 뒤에서 같은 줄에 닫히는 그룹·`if`·`case`·함수 본문(`case y in x) (true && npm test ) esac`, `true || { true && npm test && [[ -n a ]] }`), 같은 줄에서 `npm`을 바꾸는 `hash -p /bin/true npm && npm test`와 `PATH=fake npm test`, 리다이렉션 대상 자리의 검증 글자(`true || echo a <& npm test`), 검증 도구의 인자·환경(`make -n`, `MAKEFLAGS=n make`, `node --test --test-name-pattern=zzz`, `npm_config_script_shell=/bin/true npm test`), `env` 뒤의 따옴표 없는 `$이름`(`env A=$B npm test`), dash의 `sh -c 'npm test &>f'`는 모델하지 않아 여전히 신뢰로 읽힙니다."
-  - "새로 읽는 줄은 `PASS`를 만들지 못하므로, `npm test>out.log`가 실패한 뒤 같은 줄이 성공해도 `FAIL`이 남습니다. `npm test > out.log`나 `npm test`로 다시 돌려야 풀립니다."
+  - "계약 문서와 CHANGELOG의 문단은 한 줄 34KB·14KB라 사람이 대조하기 어렵습니다. 고친 문장마다 재현 줄과 실측 값을 scope와 PR 본문에 적습니다."
+  - "`npx A=1 npm test`의 exit 1은 npm 11.6.2가 패키지 이름 오류(`EINVALIDTAGNAME`)로 끝낸 값이고, `nice`·`ionice`·외부 `time`의 127은 그 이름의 프로그램이 없을 때의 값입니다. 다른 npm 버전과 `A=1`이라는 프로그램이 있는 환경은 재지 않았습니다."
+  - "새 테스트는 기존 `#181:` 테스트 안에 더한 줄이므로 테스트 수는 그대로입니다. 판정이 바뀌는 기존 단언이 있으면 AC4 위반입니다."
 references:
-  - path: https://github.com/rae-hugo-kim/pylon/issues/181
-    reason: "명세(문제·실측·제안 범위·AC1~AC5·\"관련\")와 사용자 결정 댓글 여섯(issuecomment-8059892056, issuecomment-8074748499, issuecomment-8139069044, issuecomment-8144984142, issuecomment-8176690868, issuecomment-8210008381), 워커의 결정 요청 다섯(issuecomment-8060323478, issuecomment-8081025553, issuecomment-8141556266, issuecomment-8148767533, issuecomment-8181642071)"
+  - path: https://github.com/rae-hugo-kim/pylon/issues/184
+    reason: "명세(관측 표 L1~L5·S1~S3, U1, 수용 기준 AC1~AC4, 비범위)와 dispatch 기록(issuecomment-8215006534)"
+  - path: https://github.com/rae-hugo-kim/pylon/pull/183
+    reason: "#181의 PR 본문 \"리뷰와 verifier\" 절 — r8의 low 8건과 U1·U2의 재현 값"
   - path: .omp/extensions/harness/gates/backpressure-patterns.mjs
-    reason: "`shellScript`·`shellScriptBefore181`(`bash -c`의 첫 단어와 이전 판독), `gluedRedirect`·`classifySegment`(붙여 쓴 리다이렉션, 새로 읽는 세그먼트), `skippable`·`endsShell`·`GLUED_CONTINUATION`·`PLAIN_WRAPPERS`·`classify`(검증 없이 성공할 수 있는 줄), `tableMatch`(표 대조 메모), `readBefore181`·`classifyVerification`(이전 판독 위에 얹기, 떨어내지 않은 판독)"
+    reason: "모듈 헤더의 `Plain:` 서술(L1·S1)과 `PLAIN_WRAPPERS` 위 주석(L2·S1). 주석만 고칩니다"
   - path: .omp/extensions/harness/tests/backpressure-patterns.test.mjs
-    reason: "`#181:` 테스트 8건(AC1·AC2·AC3과 `||`·`exit`·`exec`·대입 규칙, 새로 읽는 세그먼트가 `PASS`를 가리지 않는 것)"
-  - path: .omp/extensions/harness/tests/backpressure-writers.test.mjs
-    reason: "`(#181)` 테스트 4건(트래커까지 `FAIL`이 남는 것, 붙여 쓴 리다이렉션의 실패 기록, 가드가 `PASS`를 잃지 않는 것)"
-  - path: .omp/extensions/harness/tests/backpressure-roots.test.mjs
-    reason: "줄 이음 규칙(사용자 결정 가)으로 바뀐 기존 단언 한 줄: 따옴표 안에서 꺾은 `node --test --test-name-pattern=\"foo\\⏎bar\"`는 실패가 전처럼 귀속되고 성공은 `PASS`가 아닙니다"
+    reason: "`#181: wrappers ahead of the verification word that are not plain text` 테스트에 `\"$@x\"`·`\"x$@\"` 줄을 더합니다(L5). 같은 테스트의 주석 두 곳의 `$name` 서술(S1)"
   - path: .omp/rules/harness-harness_integration_contract.md
-    reason: "§3 \"What bash runs decides what is read\" 문단(실측·비용·잔존면)과 #176 문단 잔존면 (5)의 수정"
+    reason: "§3 \"What bash runs decides what is read\" 문단의 (iv), 실측, Cost 서술(L2·L3·L4·S1·S2·U1)"
   - path: CHANGELOG.md
-    reason: "`[Unreleased]`의 fix(harness) #181 항목"
+    reason: "`[Unreleased]`의 #181 항목 문구(L2·L3·L4·S1·U1)와 #184 항목"
 estimate:
-  risk: high
+  risk: medium
   files: 6
-  depth: high
+  depth: low
   model: anthropic/claude-fable-5-2
-  effort: high
+  effort: xhigh
