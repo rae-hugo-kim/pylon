@@ -1,5 +1,6 @@
 name: classifier-r8-wording-184
-status: approved
+status: done
+completed: 2026-12-30
 version: 1
 task_id: "20261230-174403-9cb6"
 # gh-loop worker Stage 2에 따라 이슈 #184 본문(출처, 관측 표 L1~L5·S1~S3, U1, "재지 않은 것", 수용 기준 AC1~AC4, 비범위)과
