@@ -1,5 +1,6 @@
 name: classifier-shortcircuit-redirect-181
-status: approved
+status: done
+completed: 2026-12-30
 version: 8
 task_id: "20261226-050655-aca7"
 # gh-loop worker Stage 2에 따라 이슈 #181 본문(문제, 2026-12-24 실측, 닿는 곳, 제안 범위, AC1~AC5, "관련")과 사용자 결정
