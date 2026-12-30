@@ -229,11 +229,13 @@ test('ordinary redirections and non-directory runner options retain PASS and FAI
 
 test('surrounding blank lines and shell line continuations preserve verification attribution', async (t) => {
   const { A, B } = fixture(t);
-  for (const [command, target] of [
+  for (const [command, target, afterPass = 'PASS'] of [
     ['\nnode --test', A], ['\r\nnode --test', A], [`\ncd '${B}' && node --test`, B],
     ['node --test\n', A], ['node --test\r\n', A], ['node --test \\\n  fixture.test.mjs', A],
     [`cd '${B}' && node --test\n`, B], [`cd \\\n '${B}' && node --test`, B],
-    ['node --test --test-name-pattern="foo\\\nbar"', A],
+    // #181: a continuation that does not follow a blank — here inside a quoted argument — is not
+    // followed by the classifier: the failure is attributed as before, the success is no PASS.
+    ['node --test --test-name-pattern="foo\\\nbar"', A, 'FAIL'],
   ]) {
     const other = target === A ? B : A;
     seed(A, 'PASS'); seed(B, 'PASS');
@@ -241,7 +243,7 @@ test('surrounding blank lines and shell line continuations preserve verification
     assert.equal(status(target), 'FAIL', command);
     assert.equal(status(other), 'PASS', command);
     await bash(A, { command });
-    assert.equal(status(target), 'PASS', command);
+    assert.equal(status(target), afterPass, command);
   }
 });
 

@@ -91,6 +91,50 @@ test('tracker: unreliable success (piped) records NOTHING — no false PASS', ()
   });
 });
 
+// #181: the line exits 0, so it arrives here — a FAIL recorded by a real failing run must survive it.
+const survivesFail = (command) => withDir((dir) => {
+  runHook(FAILURE, dir, { command: 'npm test' });
+  const r = runHook(TRACKER, dir, { command });
+  assert.equal(r.status, 0);
+  assert.equal(statusOf(dir), 'FAIL', `status must not flip to PASS: ${command}`);
+  assert.equal(lastFailOf(dir), 'test: npm test', command);
+  assert.equal(historyOf(dir), null, command);
+});
+
+test('tracker (#181): a line that exits 0 without running its verification leaves the recorded FAIL standing', () => {
+  for (const command of [
+    'bash -c "true" "x; npm test"',   // the second word is $0 — bash runs `true`
+    'true || npm test',               // skipped by the `||`
+    'exit 0 && npm test',             // the shell is gone before the test
+    'cd nosuch || exit 0; npm test',
+    '2>/dev/null exit 0 && npm test', // wherever the letters stand in the segment
+    'exec true; npm test',            // the shell became `true`
+    'true || echo x |\\\n& npm test', // `|&` to bash: the `||` skips the whole pipeline
+    'false || exit &\\\n>/dev/null 0 && npm test',   // `&>` to bash: `exit 0`
+    'true || { echo a; } | npm test', // the `||` skips the pipeline that the group begins
+    'set -- a b && bash -c "true $@ && npm test"',   // `"$@"` is two words: the script is `true a`, the test text of `$0`
+    'CI=1\\\nnpm test --silent',      // `CI=1npm` is an assignment: bash runs the `test` builtin
+    'MSG="run npm test -q" true',     // an assignment for `true`: bash runs no test
+    'CI=1\\ npm test --silent',       // the escaped blank is part of the value: the `test` builtin
+  ]) survivesFail(command);
+});
+
+test('tracker (#181): the success of a line that was not read before is not a PASS either', () => {
+  for (const command of ['npm test>out.log', 'bash -c "npm test" x']) survivesFail(command);
+});
+
+test('tracker (#181): a guard before the verification does not cost the PASS', () => {
+  for (const command of ['test -d . || exit 1; npm test', 'exec >out.log 2>&1; npm test', 'true || false && npm test']) {
+    withDir((dir) => {
+      runHook(FAILURE, dir, { command: 'npm test' });
+      const r = runHook(TRACKER, dir, { command });
+      assert.equal(r.status, 0);
+      assert.equal(statusOf(dir), 'PASS', command);
+      assert.equal(lastFailOf(dir), null, command);
+    });
+  }
+});
+
 test('tracker: non-verification command writes nothing', () => {
   withDir((dir) => {
     const r = runHook(TRACKER, dir, { command: 'ls -la' });
@@ -210,6 +254,17 @@ test('failure-tracker: capture is liberal — a chained verification still recor
     runHook(FAILURE, dir, { command: 'npm test && echo done' });
     assert.equal(statusOf(dir), 'FAIL');
   });
+});
+
+test('failure-tracker (#181): a failing verification with a redirection glued to it records FAIL', () => {
+  for (const command of ['npm test>out.log', 'npm test>/dev/null', 'npm test>>out.log', 'npm test&>out.log', 'npm test<in.txt']) {
+    withDir((dir) => {
+      seed(dir, 'backpressure-status', 'PASS');
+      runHook(FAILURE, dir, { command });
+      assert.equal(statusOf(dir), 'FAIL', command);
+      assert.equal(lastFailOf(dir), `test: ${command}`);
+    });
+  }
 });
 
 test('failure-tracker: non-verification failure writes nothing', () => {

@@ -20,7 +20,7 @@
 // (splitTopLevel): operators && || ; | & inside single/double quotes or after a
 // backslash are NOT treated as delimiters. Each segment is trimmed and unwrapped
 // of VAR=val / env / time / sudo / nice / npx / a leading (subshell), then
-// matched on its LEADING TOKEN anchored with (?=\s|$) — never a raw substring.
+// matched on its LEADING TOKEN at a token boundary — never a raw substring.
 // `bash -c "<inner>"` / `sh -c "<inner>"` is classified by RECURSING on <inner>
 // so the inner command's own operators count toward reliability too. So
 // `echo "x; npm test && ok"`, `grep "npm test" f`, `npx tsc-alias`,
@@ -53,6 +53,23 @@
 // whose delimiter cannot be taken apart hides a body of unknown extent: such a command is
 // never passReliable.
 //
+// What bash runs decides what is read (#181). The script of `bash -c` is the FIRST word after
+// `-c`: the words after it are `$0` and its arguments, which bash does not execute, so the
+// success of `bash -c "true" "x; npm test"` is no PASS. That word is read where it is ONE
+// plainly quoted piece — '…', or "…" without a backslash, a backtick, a `$(` / `${` / `$[` or a
+// `$@` (the one expansion that makes several words inside the quotes) — and no script is read
+// out of any other: its quoting is not taken apart. A verification word also ends at a
+// redirection glued to it: `npm test>out.log`, `npm test&>log` and `npm test<in` run the test
+// (`npm test2>log` runs `npm test2` — a digit is an fd only as a word of its own — and
+// `npm test<(true)` runs `npm test/dev/fd/63`: a process substitution is no redirection, the
+// word goes on through it). This reading is laid OVER the reading as it was before #181 and
+// never against it (see classifyVerification): a command that was a verification still is one
+// — no FAIL is lost, whatever a script does with its arguments
+// (`bash -c 'exec "$@"' -- bash -c 'true; npm test'`) — and only a command that could PASS
+// before can PASS — no command is passReliable that was not before. What is read only since
+// #181 (a word that a glued redirection ends, a script in a segment that was read as no script
+// before) records a FAIL and never a PASS.
+//
 // passReliable: whether a *success* should be trusted as a passing verification.
 // PostToolUse fires when the OVERALL shell exit is 0, which does NOT imply the
 // verification command itself passed when its exit is swallowed downstream:
@@ -65,6 +82,60 @@
 // is `&&`. Otherwise the success tracker must NOT record PASS (leaving status
 // unverified is fail-safe). Not handled (treated as unreliable / fail-safe):
 // `set -o pipefail`, command substitution, and recursion past MAX_DEPTH.
+//
+// Nor does an exit of 0 imply that the verification RAN (#181). The classifier cannot know how
+// the command before it ends, and it does not parse the shell: the text of the line decides,
+// and a line of one of these four shapes is not passReliable:
+//   `true || npm test`      (the operator RIGHT BEFORE the verification is `||`: skipped
+//                            whenever what precedes it succeeds; `false || npm test` too, by
+//                            the shape. `&&` and `||` group from the left, so a `||` further
+//                            left — `cd sub || exit 1; npm test`, `a || b && npm test` —
+//                            cannot skip it while the line succeeds. Unless it is before a
+//                            pipeline or a group that holds the verification. Where a pipeline
+//                            begins and which paren closes where is not worked out — an
+//                            operator inside `{ …; }`, `[[ … ]]` or a substitution is one to the
+//                            split — so with a `|` right before the verification
+//                            (`true || { a; } | npm test`), or a `(` anywhere between a `||`
+//                            and the verification, the line is not passReliable either.)
+//   `CI=1\⏎npm test`        (a line continuation that does not follow a space or a tab,
+//                            anywhere in the command: bash removes it BEFORE it reads words
+//                            and operators, so what stands around it is ONE token — `|\⏎|` is
+//                            `||`, `|\⏎&` is `|&`, `ex\⏎it` is `exit`, and `CI=1\⏎npm` is an
+//                            assignment: the command is the `test` builtin — while the split
+//                            and the tables read it in place, as two. What it joins is not
+//                            looked at, nor whether it is quoted: `echo a\⏎ && npm test` and
+//                            `npm test &&\⏎ echo ok` are not passReliable either. Behind a
+//                            space or a tab (`&& \⏎`, `npm test \⏎ -q`) it joins nothing,
+//                            and behind a backslash of its own (`\\⏎`) it is none.)
+//   `MSG="run npm test -q"` (what is peeled off ahead of the verification word — assignments,
+//                            `env`, `time`, `sudo`, … — is not plain text: the blank that
+//                            ends an assignment for the classifier may be part of its value
+//                            for bash, which then runs no test. The line above is an
+//                            assignment and nothing else, `CI=1\ npm test --silent` is the
+//                            `test` builtin. Plain: letters, digits, `_=./:@%+,~*?^#-`, a
+//                            `$name`, spaces, tabs, newlines, a closed '…' piece (all of it
+//                            is letters to bash) and a closed "…" piece that holds no
+//                            backslash, backtick, `$(` / `${` / `$[` or `$@`:
+//                            `NODE_ENV="test" npm test` and `A="$?" npm test` are, and
+//                            `A=$(pwd) npm test` is not.)
+//   `exit 0 && npm test`    (a segment ahead of it holds the letters `exit`, `return` or
+//                            `exec`: the shell may end there, or be replaced. Where the
+//                            letters stand is not looked at — a command, an argument, a
+//                            quoted string: `docker exec c ls && npm test` and
+//                            `echo "exit code" && npm test` are not passReliable either.)
+// A segment that holds those letters is passed only when ALL of it is one of three commands
+// that cannot end the shell with status 0 — `exit N` / `return N` with a literal N that is not
+// 0 (mod 256), `exit` / `return` alone right after a `||` (its status is the failed command's),
+// `exec` with redirections only (the shell stays) — also behind `{`, `then`, `else`, `do`:
+// `cd sub || exit 1; npm test`, `cd sub || { echo no; exit 1; }; npm test`,
+// `if ! command -v npm; then exit 1; fi; npm test`, `exec >out.log 2>&1; npm test`.
+// The letters count where no name character is glued to them (`exit_code=1` and `executor`
+// hold none; `$1exit` does — a digit ends no name). A spelling that does not put them side by
+// side (`e\xit`, `ex''it`, `$(printf ex)it`, a variable, a sourced file) is not seen.
+// The `||` and the letters count in the command with the drops of #176 and without them — in
+// what the scanner takes for a comment or a heredoc body too — and the continuation in the
+// command as it is written: the drops decide which verification is seen, never that a PASS
+// may be recorded.
 //
 // Failure capture is intentionally LIBERAL (isVerification alone): for a chained
 // `npm test && deploy` that fails, the failure may be `deploy`, not the test —
@@ -154,16 +225,21 @@ function projectPatterns(cwd) {
   return out;
 }
 
-// Token boundary = ASCII shell whitespace only (`[ \t]`): a NBSP / U+2003 / form feed is part of
-// the word to bash, so `bash bpy/bench/run.sh<NBSP>copy` runs a DIFFERENT script.
+// A redirection glued to the word that ends at s[at] (#181): `<` and `>` are metacharacters,
+// so the word ends there, and so does it at `&>` — but not at `<(` / `>(`: the word goes on
+// through a process substitution.
+const gluedRedirect = (s, at) => ((s[at] === '<' || s[at] === '>') && s[at + 1] !== '(') || (s[at] === '&' && s[at + 1] === '>');
+
+// Token boundary = ASCII shell whitespace (`[ \t]`) or a glued redirection: a NBSP / U+2003 /
+// form feed is part of the word to bash, so `bash bpy/bench/run.sh<NBSP>copy` runs a DIFFERENT script.
 const prefixMatches = (s, prefix) =>
-  s.startsWith(prefix) && (s.length === prefix.length || s[prefix.length] === ' ' || s[prefix.length] === '\t');
+  s.startsWith(prefix) && (s.length === prefix.length || s[prefix.length] === ' ' || s[prefix.length] === '\t' || gluedRedirect(s, prefix.length));
 
 const VERIFY = [
   // order matters: lint before build so `tsc --noEmit` labels as lint, not build.
-  ['test',  /^(npm (run )?(t|test)|pnpm (run )?test[\w:.-]*|yarn (run )?test[\w:.-]*|jest|vitest|pytest|python3? -m pytest|node --test|cargo test|go test|mvn test|gradle test|(\.\/)?gradlew test|(\.\/)?mvnw test)(?=\s|$)/],
-  ['lint',  /^(npm run lint|pnpm (run )?lint[\w:.-]*|yarn (run )?lint[\w:.-]*|eslint|prettier (--check|-c)|tsc --noEmit|cargo clippy|golangci-lint)(?=\s|$)/],
-  ['build', /^(npm run build|pnpm (run )?build[\w:.-]*|yarn (run )?build[\w:.-]*|tsc|make|cargo build|go build|mvn compile|gradle build|(\.\/)?gradlew build|(\.\/)?mvnw compile)(?=\s|$)/],
+  ['test',  /^(npm (run )?(t|test)|pnpm (run )?test[\w:.-]*|yarn (run )?test[\w:.-]*|jest|vitest|pytest|python3? -m pytest|node --test|cargo test|go test|mvn test|gradle test|(\.\/)?gradlew test|(\.\/)?mvnw test)(?=\s|$|[<>](?!\()|&>)/],
+  ['lint',  /^(npm run lint|pnpm (run )?lint[\w:.-]*|yarn (run )?lint[\w:.-]*|eslint|prettier (--check|-c)|tsc --noEmit|cargo clippy|golangci-lint)(?=\s|$|[<>](?!\()|&>)/],
+  ['build', /^(npm run build|pnpm (run )?build[\w:.-]*|yarn (run )?build[\w:.-]*|tsc|make|cargo build|go build|mvn compile|gradle build|(\.\/)?gradlew build|(\.\/)?mvnw compile)(?=\s|$|[<>](?!\()|&>)/],
 ];
 
 // A shell word ends at one of these (bash metacharacters).
@@ -346,11 +422,15 @@ function dropClosingParen(s) {
   return s.slice(0, end);
 }
 
+// The start of a segment: blanks trimmed, and the parens of a leading (subshell) dropped.
+function opened(seg) {
+  const s = trimBlanks(seg);
+  return s.startsWith('(') ? dropClosingParen(s.replace(/^\(\s*/, '')) : s;
+}
+
 // Peel leading wrappers that don't change which program controls the exit.
 // (bash -c "..." is handled separately, by recursion, in classifySegment.)
-function unwrap(seg) {
-  let s = trimBlanks(seg);
-  if (s.startsWith('(')) s = dropClosingParen(s.replace(/^\(\s*/, '')); // (subshell)
+function peel(s) {
   let prev;
   do {
     prev = s;
@@ -362,29 +442,102 @@ function unwrap(seg) {
   return s;
 }
 
-// Classify a single segment -> { type, reliable } or null.
-// `reliable` reflects ONLY this segment's internal structure (e.g. operators
-// hidden inside a bash -c payload); the caller combines it with outer operators.
-// `flags` is the #176 reading's (null for the reading as before #176).
-function classifySegment(seg, depth, project, flags) {
-  const s = unwrap(seg);
-  const m = s.match(/^(?:bash|sh)\s+-c\s+(['"])([\s\S]*)\1\s*$/); // bash -c "<inner>"
-  if (m) {
-    if (depth >= MAX_DEPTH) { if (flags) flags.unsure = true; return null; } // pathological nesting -> no match
-    // The text between the first and the last quote is exactly the inner shell's script only
-    // when no quote of that kind sits inside it (else it is several words: `bash -c "a" "b"`)
-    // and, in double quotes, when the outer shell has nothing to unescape or expand in it.
-    if (flags && (m[2].includes(m[1]) || (m[1] === '"' && /[\\$`]/.test(m[2])))) flags.unsure = true;
-    const inner = classify(m[2], depth + 1, project, flags);
-    return inner.isVerification ? { type: inner.type, reliable: inner.passReliable } : null;
-  }
+const unwrap = (seg) => peel(opened(seg));
+
+// What peel takes off must be plain text for the word behind it to be the command (#181):
+// peel ends an assignment at the first blank — of any kind, quoted or not — and bash ends it
+// where its own word ends. `MSG="run npm test -q"` is one assignment, `CI=1\ npm test -q` and
+// `CI=1<NBSP>npm test -q` are an assignment and the `test` builtin, `A=(x npm test -q)` is an
+// array. Plain: name characters and `=./:@%+,~*?^#-`, a `$name`, spaces, tabs and newlines, a
+// closed '…' piece — all of it is letters to bash, a backtick or a `$(` too — and a closed "…"
+// piece that holds no backslash, backtick, `$(` / `${` / `$[` or `$@`: any other `$` in it
+// (`"$?"`, `"$*"`, `"$#"`, `"$$"`, `"100$"`) stays inside the one word, and `"$@"` alone makes
+// several — `set -- x true && env A="$@" npm test` runs `true`. Such text ends in a blank that
+// is one to bash too, and what stands before it is assignments and wrappers to bash as well (a
+// blank inside closed quotes makes several of peel's assignments one of bash's:
+// `A='x B=y' npm test`) — but for an unquoted `$name` behind `env`, which bash splits into
+// words there: with `B='x true'`, `env A=$B npm test` runs `true` and reads as it did before
+// #181. Anything else is not worked out: the line is not passReliable.
+const PLAIN_WRAPPERS = /^(?:[\w=.\/:@%+,~*?^# \t\n-]|\$(?=\w)|'[^']*'|"(?:[^"\\`$]|\$(?![({[@]))*")*$/;
+
+// The readings: `flags` with `before181` unset is the reading of #181 (with `plain` set over the
+// split as it was before #176: nothing dropped), with `before181` set the reading as it was
+// before #181, and null the reading as it was before #176 (see classifyVerification). Only the
+// reading before #181 looks at what the split notes in `flags` (see readBefore181).
+const reads181 = (flags) => flags !== null && !flags.before181;
+
+// The script of `bash -c <word> …`, or null when the segment is no such command or the word is
+// not one plainly quoted piece: '…', or "…" without a backslash, a backtick, a `$(` / `${` /
+// `$[` or a `$@` — inside double quotes `$@` alone makes several words, and the script is the
+// first of them (what the quoting of any other word makes of it is not worked out). It
+// is the FIRST word after `-c` and ends at a blank or a redirection — a `<(` / `>(` glued to it
+// is none: the word goes on through a process substitution. The words after it are `$0` and
+// its arguments, which bash does not execute (#181).
+const SCRIPT = /^(?:bash|sh)\s+-c\s+(?:'([^']*)'|"((?:[^"\\`$]|\$(?![({[@]))*)")(?=[ \t\n]|[<>](?!\()|&>|$)/;
+function shellScript(s) {
+  const m = SCRIPT.exec(s);
+  return m && (m[1] ?? m[2]);
+}
+
+// The same as it was read before #181 (in both readings of that time): everything between the
+// first and the last quote of a segment that ends in that quote — later words included.
+function shellScriptBefore181(s, flags) {
+  const m = s.match(/^(?:bash|sh)\s+-c\s+(['"])([\s\S]*)\1\s*$/);
+  if (!m) return null;
+  if (flags && (m[2].includes(m[1]) || (m[1] === '"' && /[\\$`]/.test(m[2])))) flags.unsure = true;
+  return m[2];
+}
+
+// What the leading words of a segment match in the project registry and the built-in table ->
+// [type, glued] (glued: only with a redirection glued to them), or null.
+function tableMatch(s, project) {
+  let glued = null;
   for (const [type, prefix] of project) {
-    if (prefixMatches(s, prefix)) return { type, reliable: true };
+    if (!prefixMatches(s, prefix)) continue;
+    if (!gluedRedirect(s, prefix.length)) return [type, false];
+    glued ??= [type, true];
   }
   for (const [type, re] of VERIFY) {
-    if (re.test(s)) return { type, reliable: true };
+    const m = re.exec(s);
+    if (!m) continue;
+    if (!gluedRedirect(s, m[0].length)) return [type, false];
+    glued ??= [type, true];
   }
-  return null;
+  return glued;
+}
+
+// It is the same in every reading, so the readings of one command look a segment up once:
+// project (one array per classifyVerification call) -> segment -> match.
+const MATCHED = new WeakMap();
+
+// Classify a single segment -> { type, reliable, fresh } or null.
+// `reliable` reflects ONLY this segment's internal structure (e.g. operators
+// hidden inside a bash -c payload, or — in the reading of #181 — wrappers that are not plain
+// text: see PLAIN_WRAPPERS); the caller combines it with outer operators.
+// `fresh`: read only since #181 — a word that a glued redirection ends, or a script in a
+// segment that the reading before #181 took for no script (it does not end in the quote the
+// word opens with: a redirection or an unquoted word follows) or whose own verification is
+// fresh. Its failure is recorded; it was no verification before, and a PASS does not come from
+// it (see classify). `flags` selects the reading (see reads181).
+function classifySegment(seg, depth, project, flags) {
+  const whole = opened(seg);
+  const s = peel(whole);
+  const now = reads181(flags);
+  const peeledPlain = () => !now || PLAIN_WRAPPERS.test(whole.slice(0, whole.length - s.length));
+  const script = now ? shellScript(s) : shellScriptBefore181(s, flags);
+  if (script !== null) {
+    if (depth >= MAX_DEPTH) { if (flags) flags.unsure = true; return null; } // pathological nesting -> no match
+    const inner = classify(script, depth + 1, project, flags);
+    if (!inner.isVerification) return null;
+    return { type: inner.type, reliable: inner.passReliable && peeledPlain(), fresh: now && (!inner.old || shellScriptBefore181(s, null) === null) };
+  }
+  let memo = MATCHED.get(project);
+  if (!memo) MATCHED.set(project, memo = new Map());
+  let match = memo.get(s);
+  if (match === undefined) memo.set(s, match = tableMatch(s, project));
+  if (!match) return null;
+  if (!match[1]) return { type: match[0], reliable: peeledPlain(), fresh: false };
+  return now ? { type: match[0], reliable: false, fresh: true } : null;
 }
 
 // A heredoc is data to the command it feeds — unless that command is a shell, which runs it.
@@ -405,40 +558,114 @@ function classifyFedHeredocs(heredocs, depth, project, flags) {
     // Under an unquoted delimiter the outer shell unescapes and expands the body first.
     if (!literal && /[\\$`]/.test(body)) flags.unsure = true;
     const inner = classify(body, depth + 1, project, flags);
-    if (inner.isVerification) return { type: inner.type, reliable: false };
+    if (inner.isVerification) return { type: inner.type, reliable: false, fresh: !inner.old };
   }
   return null;
 }
 
-const none = () => ({ isVerification: false, type: '', passReliable: false });
+// Whether a `||` ahead of segs[i] may skip it while the line still succeeds (#181). `&&` and
+// `||` group from the left, so only the operator right before a list can skip that list: the
+// pipeline of segs[i] itself, or a group that holds it. Neither is worked out. Where the
+// pipeline begins: with a `|` right before segs[i] (`a |& b` is split into `a`, an empty
+// segment and `b`), any `||` ahead may be the one before it — the operators in between may
+// stand inside an earlier command of the pipeline (`true || { a; } | b`, `[[ a && b ]]`, a
+// substitution). Which paren opens what: with a `(` anywhere between the first `||` and
+// segs[i], one of them may hold it.
+// (A `{` group that holds segs[i] is not looked for: a verification in one has a `;` or a
+// newline after it — with the `;` it cannot pass, and a newline is no separator to this
+// classifier — unless the group closes right behind a compound command, `[[ … ]] }`, which is
+// not seen. Nor is a `||` that a line continuation hides from the split, `|\⏎|`: see
+// GLUED_CONTINUATION.)
+function skippable(segs, ops, i) {
+  const first = ops.indexOf('||');
+  if (first === -1 || first >= i) return false;
+  if (ops[i - 1] === '||' || ops[i - 1] === '|') return true;
+  if (ops[i - 1] === '&' && ops[i - 2] === '|' && !/\S/.test(segs[i - 1])) return true;
+  for (let k = first + 1; k < i; k++) if (segs[k].includes('(')) return true;
+  return false;
+}
+
+// The letters of the words that end or replace the shell, with no name character glued to
+// them. (A digit before them ends no name: `$1exit` is `exit` behind an expansion.)
+const ENDING = /(?<![A-Za-z_])(?:exit|return|exec)(?![A-Za-z0-9_])/;
+// The three commands that hold them and cannot end the shell with status 0, as the WHOLE of a
+// segment (spaces and tabs aside — a newline at its edge is no part of them): a literal status
+// that is not 0, no argument at all, redirections only (`>f`, `2>&1`, `{fd}>f`, `&>>f` — the
+// target in plain letters; `&>` and `&>>` take no fd: `exec 3&>f` is `exec 3` with one; a
+// name in braces is a NAME: `exec {0}>f` is `exec {0}` with one).
+// That a segment is the whole command holds only where the split cuts as bash does — see
+// GLUED_CONTINUATION.
+const WITH_STATUS = /^[ \t]*(?:(?:\{|then|else|do)[ \t]+)*(?:exit|return)[ \t]+([1-9]\d{0,8})[ \t]*$/;
+const WITHOUT_STATUS = /^[ \t]*(?:\{[ \t]+)*(?:exit|return)[ \t]*$/;
+const REDIRECTIONS_ONLY = /^[ \t]*(?:(?:\{|then|else|do)[ \t]+)*exec(?:[ \t]+(?:&>>?|(?:\d{1,9}|\{[A-Za-z_]\w*\})?(?:>>|>&?|<>|<))[ \t]*[\w./:@%+,~=-]+)+[ \t]*$/;
+
+// Whether a segment may end the shell with status 0, so that a later command never runs and
+// the line still succeeds (#181): it holds the letters and is none of the three commands (see
+// the header). `prevOp` is the operator before the segment.
+function endsShell(seg, prevOp) {
+  if (!ENDING.test(seg)) return false;
+  const status = WITH_STATUS.exec(seg);
+  // A literal status is taken modulo 256: one that is not 0 fails the line when it is reached.
+  if (status) return Number(status[1]) % 256 === 0;
+  // Without an argument the status is the last command's: not 0 right after a `||` (a `{`
+  // runs nothing in between).
+  return !(REDIRECTIONS_ONLY.test(seg) || (prevOp === '||' && WITHOUT_STATUS.test(seg)));
+}
+
+// A line continuation that does not follow a space or a tab (#181). Bash removes a
+// continuation before it reads words and operators, and the split and the tables do not: what
+// stands around one is ONE token to bash and two here. `|\⏎&` is `|&` to bash and a `|` and a
+// `&` to the split, `exit &\⏎>f 0` is `exit 0` with a redirection and a segment `exit` to the
+// split, `ex\⏎it` is `exit` and holds no such letters, `CI=1\⏎npm test -q` is an assignment
+// and the `test` builtin and reads as `npm test` behind one. No command that holds such a
+// continuation — whatever it joins, in quotes or not — is passReliable. Behind a space or a
+// tab it joins nothing. The backslash of a continuation is the last of an ODD run (`\\⏎` is a
+// backslash and a newline); in a longer run the continuation follows a backslash, a word.
+const GLUED_CONTINUATION = /(?:[^ \t\n\\]|(?<!\\)\\\\)(?:\\\\)*\\\n/;
+
+const none = () => ({ isVerification: false, type: '', passReliable: false, old: false });
 
 // One reading of a command: its first segment that is a verification, and whether that
-// segment's exit controls the command's. `flags` selects the reading (see splitTopLevel).
+// segment's exit controls the command's. A segment read only since #181 makes the command a
+// verification (its failing line is recorded, under the kind of the first one it holds) but is
+// passed over for that role: the PASS of a line comes from the first segment that was a
+// verification before, as it did — `old` says there is one. `flags` selects the reading (see
+// reads181, splitTopLevel).
 function classify(command, depth, project, flags) {
   if (!command || typeof command !== 'string') return none();
-  const { segs, ops, docs } = splitTopLevel(command, flags);
-  let matchIdx = -1, type = '', reliable = true;
-  for (let i = 0; i < segs.length; i++) {
+  const { segs, ops, docs } = splitTopLevel(command, flags?.plain ? null : flags);
+  let first = null, match = null, matchIdx = -1;
+  for (let i = 0; i < segs.length && !match; i++) {
     let r = classifySegment(segs[i], depth, project, flags);
     // `bash <<EOF` and `cat <<EOF | bash`: the shell executes the body.
     if (!r && docs[i] && (readsScript(segs[i]) || (ops[i] === '|' && readsScript(segs[i + 1])))) {
       r = classifyFedHeredocs(docs[i], depth, project, flags);
     }
-    if (r) { matchIdx = i; type = r.type; reliable = r.reliable; break; }
+    if (!r) continue;
+    first ??= r;
+    if (!r.fresh) { match = r; matchIdx = i; }
   }
-  if (matchIdx === -1) return none();
+  if (!first) return none();
+  if (!match) return { isVerification: true, type: first.type, passReliable: false, old: false };
   // Reliable iff this segment is internally reliable AND every operator after
   // it (at this level) is `&&`.
-  let passReliable = reliable;
+  let passReliable = match.reliable;
   for (let j = matchIdx; j < ops.length && passReliable; j++) {
     if (ops[j] !== '&&') passReliable = false;
   }
-  return { isVerification: true, type, passReliable };
+  // ... AND the line cannot succeed WITHOUT it (#181): skipped by a `||`, or never reached
+  // because a command before it ended the shell.
+  if (passReliable && reads181(flags)) {
+    passReliable = !skippable(segs, ops, matchIdx);
+    for (let k = 0; k < matchIdx && passReliable; k++) passReliable = !endsShell(segs[k], ops[k - 1]);
+  }
+  return { isVerification: true, type: first.type, passReliable, old: true };
 }
 
-export function classifyVerification(command, cwd) {
-  const project = projectPatterns(cwd);
-  const flags = { unsure: false, noPass: false };
+// The command as it was read before #181: that whole reading, its own second reading of a
+// command that holds a `#` or a `<<` (#176) included.
+function readBefore181(command, project) {
+  const flags = { unsure: false, noPass: false, before181: true };
   const read = classify(command, 0, project, flags);
   // Without a `#` or a `<<` nothing is dropped and the two readings are one.
   if (typeof command !== 'string' || !/#|<</.test(command)) return read;
@@ -446,4 +673,22 @@ export function classifyVerification(command, cwd) {
   const passReliable = read.passReliable && before.passReliable && !flags.noPass;
   if (!flags.unsure) return { ...read, passReliable };
   return { isVerification: read.isVerification || before.isVerification, type: read.type || before.type, passReliable };
+}
+
+export function classifyVerification(command, cwd) {
+  const project = projectPatterns(cwd);
+  // #181 is laid over the reading as it was and never against it: a command that was a
+  // verification still is one (no FAIL is lost), and only one that could PASS can PASS (no
+  // PASS is new) — whatever the reading of #181 makes of the command.
+  const was = readBefore181(command, project);
+  if (was.isVerification && !was.passReliable) return { isVerification: true, type: was.type, passReliable: false };
+  const read = classify(command, 0, project, {});
+  // Read only since #181: its failure is recorded, its success is no PASS.
+  if (!was.isVerification) return { isVerification: read.isVerification, type: read.type, passReliable: false };
+  // Nor do the drops of #176 decide that a PASS may be recorded: where text was dropped (a
+  // command with a `#` or a `<<`), the rules of #181 hold for the command as it is written too.
+  // And where the split may not cut as bash does, there is none.
+  const passReliable = read.passReliable && !GLUED_CONTINUATION.test(command)
+    && (!/#|<</.test(command) || classify(command, 0, project, { plain: true }).passReliable);
+  return { isVerification: true, type: was.type, passReliable };
 }
