@@ -1420,14 +1420,19 @@ test('E3: a malformed estimate record warns once, allows, and stays on disk', ()
 // BLOCK on a docs-only commit. Both reads now go through the O_NOFOLLOW|O_NONBLOCK + isFile()
 // discipline the evidence files already use: the record is rejected with one warning and stays; a
 // FIFO log just yields fails_since_estimate = 0.
+//
+// "Did not stall" is read on the MONOTONIC clock (performance.now()), like U11 above. Date.now() is the
+// wall clock, and on WSL2 it steps while a test runs: -1.8 s measured 2026-09-23, and on 2026-12-30 this
+// host's journal logged 197 clock changes in 8 minutes, its stamps alternating +16.5 s / -11.5 s. A commit
+// that landed in 0.2 s then read as more than 5 s (#186).
 function expectRecordRejected(name, plant, why) {
   const dir = passingFixture();
   mkdirSync(join(dir, '.omp', 'harness-state'), { recursive: true });
   plant(ESTIMATE_PATH(dir));
-  const start = Date.now();
+  const start = performance.now();
   const r = spawnSync('git', ['commit', '-q', '-m', `docs: ${name} estimate`], { cwd: dir, encoding: 'utf-8', env: hermeticEnv(), timeout: 15_000 });
   assert.equal(r.status, 0, `${name}: the commit must land: signal=${r.signal} ${r.stderr}`);
-  assert.ok(Date.now() - start < 5_000, `${name}: the gate must not stall on the record`);
+  assert.ok(performance.now() - start < 5_000, `${name}: the gate must not stall on the record`);
   const warnings = r.stderr.split('\n').filter((l) => ESTIMATE_WARNING.test(l));
   assert.equal(warnings.length, 1, `${name}: exactly one warning line, got: ${r.stderr}`);
   assert.match(warnings[0], why);
@@ -1449,10 +1454,10 @@ test('E4: a valid record beside a FIFO session log is still observed and consume
   const dir = passingFixture();
   writeEstimate(dir);
   mkfifoSync(join(dir, '.omp', 'harness-state', 'session-log.jsonl'));
-  const start = Date.now();
+  const start = performance.now();
   const r = spawnSync('git', ['commit', '-q', '-m', 'docs: fifo session log'], { cwd: dir, encoding: 'utf-8', env: hermeticEnv(), timeout: 15_000 });
   assert.equal(r.status, 0, `the commit must land: signal=${r.signal} ${r.stderr}`);
-  assert.ok(Date.now() - start < 5_000, 'the gate must not stall on the log');
+  assert.ok(performance.now() - start < 5_000, 'the gate must not stall on the log');
   const lines = auditLines(dir).filter((l) => l.includes('estimate_vs_actual'));
   assert.equal(lines.length, 1, 'the valid record is still observed');
   assert.equal(JSON.parse(lines[0]).meta.fails_since_estimate, 0);
@@ -1472,10 +1477,10 @@ test('E5: a planted FIFO at the pending-intent path cannot stall the gate', { sk
   mkfifoSync(join(pend, 'append-audit-estimate.json'));
   chmodSync(pend, 0o555);                      // the dispatcher's clearAttemptState cannot remove it
   try {
-    const start = Date.now();
+    const start = performance.now();
     const r = spawnSync('git', ['commit', '-q', '-m', 'docs: planted intent'], { cwd: dir, encoding: 'utf-8', env: hermeticEnv(), timeout: 15_000 });
     assert.equal(r.status, 0, `the commit must land: signal=${r.signal} ${r.stderr}`);
-    assert.ok(Date.now() - start < 5_000, 'the gate must not stall on the planted intent');
+    assert.ok(performance.now() - start < 5_000, 'the gate must not stall on the planted intent');
     assert.match(r.stderr, /HARNESS WARNING: estimate comparison skipped \(.*EEXIST/, 'one warning names the cause');
     assert.equal(auditLines(dir).filter((l) => l.includes('estimate_vs_actual')).length, 0, 'nothing recorded');
     assert.ok(existsSync(ESTIMATE_PATH(dir)), 'the record is not consumed');

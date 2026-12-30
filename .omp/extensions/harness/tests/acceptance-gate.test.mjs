@@ -143,7 +143,9 @@ test('acceptance-done flag overrides a blocking active task', () => {
 test('acceptance-done flag older than 24h is ignored with a warning and left in place (#15 ③)', () => {
   withDir({ 'seed.yaml': `status: approved\n${AC_BLOCK}`, 'current-scope.md': UNCHECKED_SCOPE, 'acceptance-done': '' }, (dir) => {
     const flag = join(dir, 'docs', 'harness', 'acceptance-done');
-    const twoDaysAgo = (Date.now() - 48 * 3600 * 1000) / 1000;
+    // 48.5h, not 48h: the gate floors `its Date.now() - mtime` to whole hours, and an age planted exactly
+    // on the hour read "47h old" when the wall clock stepped backwards between this read and the gate's (#186).
+    const twoDaysAgo = (Date.now() - 48.5 * 3600 * 1000) / 1000;
     utimesSync(flag, twoDaysAgo, twoDaysAgo);
     const r = runGate(dir);
     assert.equal(r.status, 2, 'the unchecked AC block again');

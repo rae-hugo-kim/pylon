@@ -1162,12 +1162,14 @@ test('CRITICAL-2: a FIFO sidecar is rejected without blocking (open is O_NOFOLLO
   withRepo(HIGH, (dir) => {
     const rd = join(dir, 'docs', 'reviews');
     mkdirSync(rd, { recursive: true });
-    // a FIFO named like a sidecar must not hang the gate to the dispatcher's 3s kill.
+    // a FIFO named like a sidecar must not hang the gate to the dispatcher's 3s kill. The bound is read on
+    // the monotonic clock, here and in the two FIFO cases below: Date.now() steps on WSL2 while a test runs
+    // (hook-gates.test.mjs E4 has the measurements), and a gate that answered in 0.1 s read as more than 5 s (#186).
     mkfifoSync(join(rd, `review-${TODAY}-120000.json`));
-    const start = Date.now();
+    const start = performance.now();
     const r = runGate(dir);
     assert.equal(r.status, 2, `FIFO must be rejected, got status=${r.status} signal=${r.signal}`);
-    assert.ok(Date.now() - start < 5000, 'gate must not block on the FIFO');
+    assert.ok(performance.now() - start < 5000, 'gate must not block on the FIFO');
     assert.match(r.stderr, /not a regular file/);
   });
 });
@@ -1179,10 +1181,10 @@ test('CRITICAL-2: a symlink -> FIFO sidecar is rejected without blocking', { ski
     // symlink -> FIFO (isFile() on a followed stat would chase it; O_NOFOLLOW must not).
     mkfifoSync(join(dir, 'target.fifo'));
     symlinkSync(join(dir, 'target.fifo'), join(rd, `review-${TODAY}-120001.json`));
-    const start = Date.now();
+    const start = performance.now();
     const r = runGate(dir);
     assert.equal(r.status, 2);
-    assert.ok(Date.now() - start < 5000, 'gate must not block on the symlinked FIFO');
+    assert.ok(performance.now() - start < 5000, 'gate must not block on the symlinked FIFO');
   });
 });
 
@@ -1204,10 +1206,10 @@ test('CRITICAL-2: a FIFO review-skip flag is rejected without blocking', { skip:
     const hd = join(dir, 'docs', 'harness');
     mkdirSync(hd, { recursive: true });
     mkfifoSync(skipPath(dir));
-    const start = Date.now();
+    const start = performance.now();
     const r = runGate(dir);
     assert.equal(r.status, 2, `FIFO flag must fail closed, got status=${r.status} signal=${r.signal}`);
-    assert.ok(Date.now() - start < 5000, 'gate must not block on the FIFO flag');
+    assert.ok(performance.now() - start < 5000, 'gate must not block on the FIFO flag');
     assert.match(r.stderr, /not a regular file/);
   });
 });
