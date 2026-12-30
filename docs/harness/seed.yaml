@@ -1,5 +1,6 @@
 name: flaky-clock-tmpdir-tests-186
-status: approved
+status: done
+completed: 2026-12-30
 version: 1
 task_id: "20261230-205627-899f"
 # gh-loop worker Stage 2에 따라 이슈 #186 본문(출처, 묶음 1의 관측 표 T1~T4, 수용 기준 AC1~AC4, 비범위)과 댓글 둘을 명세로
