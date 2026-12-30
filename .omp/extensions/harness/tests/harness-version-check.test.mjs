@@ -111,15 +111,30 @@ function withFixture(opts, fn) {
   try { return fn(fx); } finally { rmSync(fx.root, { recursive: true, force: true }); }
 }
 
+// The gate reads a wall clock that cannot step (#186). The gate dates its drift cache and its notice
+// markers with Date.now() and reads a date in the future as stale — so when the host's wall clock stepped
+// BACKWARDS between two gate runs, the second run re-probed or repeated its notice, and the "inside the
+// window" cases below failed on a clock the test does not own (WSL2: -1.8 s measured 2026-09-23, see the
+// future-checkedAt test; on 2026-12-30 this host's journal logged 197 clock changes in 8 minutes, its
+// stamps alternating +16.5 s / -11.5 s). Every gate run is preloaded with a one-line module that makes
+// its Date.now() the monotonic clock plus a fixed offset: between two runs it advances by the time that
+// really passed, as on a host whose clock is steady, and it never steps. gateNow() reads the same clock
+// here, for the dates the tests plant.
+const GATE_CLOCK_OFFSET = Date.now() - Number(process.hrtime.bigint() / 1_000_000n);
+const gateNow = () => Number(process.hrtime.bigint() / 1_000_000n) + GATE_CLOCK_OFFSET;
+const GATE_CLOCK = {
+  NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=data:text/javascript,Date.now=()=>Number(process.hrtime.bigint()/1000000n)+${GATE_CLOCK_OFFSET}`.trim(),
+};
+
 function runGate(cwd, payload = {}, envExtra = {}) {
-  const started = Date.now();
+  const started = performance.now();   // monotonic: a wall-clock step must not read as a slow gate
   const r = spawnSync('node', [GATE], {
     input: JSON.stringify({ session_state: { cwd }, ...payload }),
     cwd,
     encoding: 'utf-8',
-    env: { ...cleanEnv(), ...envExtra },
+    env: { ...cleanEnv(), ...GATE_CLOCK, ...envExtra },
   });
-  r.durationMs = Date.now() - started;
+  r.durationMs = performance.now() - started;
   return r;
 }
 
@@ -204,7 +219,7 @@ test('cache window: a checkedAt in the future (clock stepped backwards) never sa
     assert.match(seed.stdout, /2026\.61/);
     fx.addTag('2026.62');
     const cached = JSON.parse(readFileSync(fx.cachePath, 'utf-8'));
-    const futureCheckedAt = Date.now() + 60_000;
+    const futureCheckedAt = gateNow() + 60_000;
     writeFileSync(fx.cachePath, JSON.stringify({ ...cached, checkedAt: futureCheckedAt }));
     const fresh = runGate(fx.consumer, { max_age_ms: 0 });
     assert.match(fresh.stdout, /2026\.62/, 'a future checkedAt must not be treated as a cache hit');
@@ -321,7 +336,7 @@ test('hooks inactive: .githooks/ in a git work tree without core.hooksPath emits
     assert.equal(second.stdout.trim(), '', 'within the 24h window the notice must not repeat (no per-turn nag)');
 
     const forced = spawnSync('node', [GATE, '--force'], {
-      input: JSON.stringify({ session_state: { cwd: fx.consumer } }), cwd: fx.consumer, encoding: 'utf-8', env: cleanEnv(),
+      input: JSON.stringify({ session_state: { cwd: fx.consumer } }), cwd: fx.consumer, encoding: 'utf-8', env: { ...cleanEnv(), ...GATE_CLOCK },
     });
     assert.ok(forced.stdout.trim().startsWith('HARNESS HOOKS INACTIVE'), '--force bypasses the notice window');
   });
@@ -441,7 +456,7 @@ test('policy shadowed: a future-dated notice marker does not suppress the notice
     writeFileSync(join(fx.consumer, 'AGENTS.md'), '# policy\n');
     writeFileSync(join(fx.consumer, '.omp', 'AGENTS.md'), '# project\n');
     mkdirSync(join(fx.consumer, '.omp', 'state'), { recursive: true });
-    writeFileSync(join(fx.consumer, '.omp', 'state', 'harness-policy-check.json'), JSON.stringify({ notifiedAt: Date.now() + 60 * 60 * 1000 }));
+    writeFileSync(join(fx.consumer, '.omp', 'state', 'harness-policy-check.json'), JSON.stringify({ notifiedAt: gateNow() + 60 * 60 * 1000 }));
     const r = runGate(fx.consumer);
     assert.ok(r.stdout.trim().startsWith('HARNESS POLICY SHADOWED'), 'a future marker is stale, not a valid window');
   });
@@ -542,7 +557,7 @@ test('linked worktree: separate cache file; the main-mode cache is never served 
   withLinkedFixture({ wtVersion: '2026.50', mainCommitted: '2026.61' }, (fx) => {
     // A fresh main-mode cache pinning a fake remote version must be ignored by the worktree probe.
     mkdirSync(dirname(fx.wtMainModeCachePath), { recursive: true });
-    writeFileSync(fx.wtMainModeCachePath, JSON.stringify({ checkedAt: Date.now(), remoteLatestVersion: '2026.99', source: fx.sourceRemote }));
+    writeFileSync(fx.wtMainModeCachePath, JSON.stringify({ checkedAt: gateNow(), remoteLatestVersion: '2026.99', source: fx.sourceRemote }));
     const out = runGate(fx.wt).stdout.trim();
     assert.ok(out.includes('2026.61') && !out.includes('2026.99'), `worktree must probe for itself, got: ${JSON.stringify(out)}`);
     assert.equal(JSON.parse(readFileSync(fx.wtCachePath, 'utf-8')).remoteLatestVersion, '2026.61', 'worktree writes its own cache file');

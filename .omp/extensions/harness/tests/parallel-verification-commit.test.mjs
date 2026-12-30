@@ -60,7 +60,10 @@ const HANDOFF = { async: { state: 'running', jobId: 'node-1', type: 'bash' }, ti
 function assertBlocked(verdict, verification) {
   assert.equal(verdict?.block, true, 'a commit beside a running verification must be blocked');
   assert.match(verdict.reason, /^HARNESS BLOCK: /);
-  assert.ok(verdict.reason.includes(verification), `the reason names the running verification: ${verdict.reason}`);
+  // The reason quotes a running line whole up to 80 characters and cuts a longer one there, closing it
+  // with "..." (index.ts). `cd <temp repo> && bash other/suite.sh` is longer than that whenever TMPDIR
+  // is longer than 25 characters (#186), so a line is recognised by the part the reason always carries.
+  assert.ok(verdict.reason.includes(verification.slice(0, 80)), `the reason names the running verification: ${verdict.reason}`);
   assert.match(verdict.reason, /read (the|its) (verification )?result/i, 'the reason says to read the result first');
   assert.match(verdict.reason, /later message/i, 'the reason says to commit in a later message');
 }
